@@ -588,6 +588,7 @@ function ItemPickerDialog({
   onPick: (item: PickedItem) => void;
 }) {
   const [tipo, setTipo] = useState<"INSUMO" | "COMPOSICAO">("INSUMO");
+  const [fonte, setFonte] = useState("__all");
   const [q, setQ] = useState("");
   const [results, setResults] = useState<PickedItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -605,33 +606,70 @@ function ItemPickerDialog({
       const codeColumn = isInsumo ? "codigo_insumo" : "codigo_composicao";
       const priceColumns = isInsumo ? "preco_desonerado,preco_nao_desonerado" : "custo_desonerado,custo_nao_desonerado";
       const baseQuery = () => (supabase as any).from(catalogTable).select("codigo,descricao,unidade,fonte").limit(20);
-      const codeQuery = baseQuery().ilike("codigo", `%${q.trim()}%`);
+      const codeQuery: any = baseQuery();
+      if (fonte !== "__all") codeQuery.eq("fonte", fonte);
+      codeQuery.ilike("codigo", `%${q.trim()}%`);
       let descriptionQuery: any = baseQuery();
+      if (fonte !== "__all") descriptionQuery = descriptionQuery.eq("fonte", fonte);
       const keywords = searchKeywords(q);
       keywords.forEach(keyword => { descriptionQuery = descriptionQuery.ilike("descricao", `%${keyword}%`); });
       const [byCode, byDescription] = await Promise.all([codeQuery, descriptionQuery]);
       const catalogo = Array.from(new Map([...(byCode.data ?? []), ...(byDescription.data ?? [])].map((row: any) => [`${row.fonte}|${row.codigo}`, row])).values());
       const codes = catalogo.map((d: any) => d.codigo).filter(Boolean);
       if (!codes.length) { setResults([]); setLoading(false); return; }
-      let priceQuery: any = (supabase as any).from(priceTable).select(`${codeColumn},${priceColumns}`).in(codeColumn, codes).limit(100);
+      let priceQuery: any = (supabase as any).from(priceTable).select(`fonte,${codeColumn},${priceColumns}`).in(codeColumn, codes).limit(100);
+      if (fonte !== "__all") priceQuery = priceQuery.eq("fonte", fonte);
       if (uf) priceQuery = priceQuery.eq("uf", uf);
       if (mes_ref) priceQuery = priceQuery.eq("mes_ref", mes_ref);
       const { data: prices } = await priceQuery;
       const resultMap = new Map<string, PickedItem>();
       (prices ?? []).forEach((price: any) => {
         const code = String(price[codeColumn]);
-        const matching = catalogo.filter((row: any) => String(row.codigo) === code);
+        const matching = catalogo.filter((row: any) => String(row.codigo) === code && (!price.fonte || row.fonte === price.fonte));
         matching.forEach((row: any) => resultMap.set(`${row.fonte}|${code}`, {
           tipo, fonte: row.fonte ?? "", codigo: code, descricao: row.descricao, unidade: row.unidade,
           preco_desonerado: Number(price[isInsumo ? "preco_desonerado" : "custo_desonerado"]) || 0,
           preco_nao_desonerado: Number(price[isInsumo ? "preco_nao_desonerado" : "custo_nao_desonerado"]) || 0,
         }));
       });
+      // Itens da base própria podem não possuir registro em preços históricos.
+      // Ainda assim, devem poder compor uma CPU junto com fontes referenciais.
+      const semPreco = catalogo.filter((row: any) => !resultMap.has(`${row.fonte}|${row.codigo}`));
+      if (semPreco.length) {
+        if (isInsumo) {
+          const proprios = semPreco.filter((row: any) => row.fonte === PROPRIA);
+          if (proprios.length) {
+            const { data: ownPrices } = await (supabase as any).from("base_propria_insumos")
+              .select("codigo,preco_desonerado,preco_nao_desonerado")
+              .in("codigo", proprios.map((row: any) => row.codigo));
+            (ownPrices ?? []).forEach((price: any) => {
+              const row = proprios.find((item: any) => String(item.codigo) === String(price.codigo));
+              if (row) resultMap.set(`${row.fonte}|${row.codigo}`, {
+                tipo, fonte: row.fonte, codigo: String(row.codigo), descricao: row.descricao, unidade: row.unidade,
+                preco_desonerado: Number(price.preco_desonerado) || 0,
+                preco_nao_desonerado: Number(price.preco_nao_desonerado) || 0,
+              });
+            });
+          }
+        } else {
+          await Promise.all(semPreco.filter((row: any) => row.fonte === PROPRIA).map(async (row: any) => {
+            const args = { p_fonte: PROPRIA, p_codigo: String(row.codigo), p_uf: uf || "PB", p_mes_ref: mes_ref || "" };
+            const [{ data: deson }, { data: naoDeson }] = await Promise.all([
+              (supabase as any).rpc("calcular_custo_composicao", { ...args, p_regime: "desonerado" }),
+              (supabase as any).rpc("calcular_custo_composicao", { ...args, p_regime: "nao_desonerado" }),
+            ]);
+            resultMap.set(`${row.fonte}|${row.codigo}`, {
+              tipo, fonte: row.fonte, codigo: String(row.codigo), descricao: row.descricao, unidade: row.unidade,
+              preco_desonerado: Number(deson) || 0, preco_nao_desonerado: Number(naoDeson) || 0,
+            });
+          }));
+        }
+      }
       setResults(Array.from(resultMap.values()).slice(0, 20));
       setLoading(false);
     }, 250);
     return () => clearTimeout(t);
-  }, [q, tipo, uf, mes_ref, open]);
+  }, [q, tipo, fonte, uf, mes_ref, open]);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -648,6 +686,16 @@ function ItemPickerDialog({
               </SelectContent>
             </Select>
           </div>
+          <div className="grid gap-1">
+            <Label className="text-xs">Fonte</Label>
+            <Select value={fonte} onValueChange={setFonte}>
+              <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all">Todas as fontes</SelectItem>
+                {FONTES.map(f => <SelectItem key={f} value={f}>{f}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
           <div className="grid gap-1 flex-1">
             <Label className="text-xs">Código ou descrição</Label>
             <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Digite para buscar…" />
@@ -656,18 +704,18 @@ function ItemPickerDialog({
         <p className="text-xs text-muted-foreground">Filtrando por UF: {uf || "—"} · Mês: {mes_ref || "—"}</p>
         <div className="rounded border max-h-80 overflow-y-auto mt-2">
           <table className="budget-table">
-            <thead><tr><th>Código</th><th>Descrição</th><th>Un.</th><th className="num">Deson.</th><th className="num">Não Deson.</th><th style={{width:80}}></th></tr></thead>
+            <thead><tr><th>Fonte</th><th>Código</th><th>Descrição</th><th>Un.</th><th className="num">Deson.</th><th className="num">Não Deson.</th><th style={{width:80}}></th></tr></thead>
             <tbody>
               {results.map((r) => (
-                <tr key={r.codigo}>
-                  <td>{r.codigo}</td><td>{r.descricao}</td><td>{r.unidade ?? "—"}</td>
+                <tr key={`${r.fonte}|${r.codigo}`}>
+                  <td>{r.fonte || "—"}</td><td>{r.codigo}</td><td>{r.descricao}</td><td>{r.unidade ?? "—"}</td>
                   <td className="num">{fmtBRL(r.preco_desonerado)}</td>
                   <td className="num">{fmtBRL(r.preco_nao_desonerado)}</td>
                   <td className="text-right"><Button size="sm" onClick={() => { onPick(r); setOpen(false); }}>Selecionar</Button></td>
                 </tr>
               ))}
               {!loading && results.length === 0 && (
-                <tr><td colSpan={6} className="text-center text-muted-foreground py-4 text-xs italic">
+                <tr><td colSpan={7} className="text-center text-muted-foreground py-4 text-xs italic">
                   {q.trim() ? "Nenhum item encontrado para esta UF/Mês." : "Digite para buscar."}
                 </td></tr>
               )}
@@ -729,7 +777,7 @@ function EditarComposicaoDialog({ row, onClose, onSaved }: { row: any | null; on
     if (error) return toast.error(`Erro ao salvar composição: ${error.message}`);
     toast.success("Composição atualizada"); onSaved();
   };
-  const addBlank = () => setLines(prev => [...prev, { fonte_item: "SINAPI", tipo_item: "INSUMO", codigo_item: "", coeficiente: "1" }]);
+  const addBlank = () => setLines(prev => [...prev, { fonte_item: "", tipo_item: "INSUMO", codigo_item: "", coeficiente: "1" }]);
   const addPicked = (item: PickedItem) => {
     const next = { fonte_item: item.fonte, tipo_item: item.tipo, codigo_item: item.codigo, descricao: item.descricao ?? "", unidade: item.unidade ?? "", coeficiente: "1" };
     setLines(prev => pickerIndex === null ? [...prev, next] : prev.map((line, index) => index === pickerIndex ? { ...line, ...next } : line));
@@ -769,7 +817,7 @@ function NovaComposicaoDialog({ open, setOpen, onCreated }: { open: boolean; set
   const totalNaoDeson = lines.reduce((acc, l) => acc + (Number(l.coeficiente.replace(",", ".")) || 0) * (l.preco_nao_desonerado || 0), 0);
 
   const onPick = (item: PickedItem) => {
-    if (lines.some(l => l.codigo === item.codigo && l.tipo === item.tipo)) {
+    if (lines.some(l => l.codigo === item.codigo && l.tipo === item.tipo && l.fonte === item.fonte)) {
       return toast.error("Item já adicionado");
     }
     setLines(prev => [...prev, { ...item, coeficiente: "1" }]);
