@@ -23,6 +23,10 @@ const UFS = ["AC","AL","AM","AP","BA","CE","DF","ES","GO","MA","MG","MS","MT","P
 const FONTES = ["SINAPI", "DER", "SICRO3", "SBC", "ORSE", "PRÓPRIA", "Outras"];
 const PAGE_SIZE = 10;
 const PROPRIA = "PRÓPRIA";
+const isPropriaFonte = (fonte: unknown) => {
+  const value = String(fonte ?? "").toUpperCase();
+  return value === PROPRIA || value === "PROPRIA";
+};
 // O catálogo novo usa a chave canônica YYYY-MM; migrations antigas aceitavam
 // YYYY-MM-01, por isso normalizamos os dois formatos sem acrescentar dia.
 const toMesRef = (mes: string) => {
@@ -102,6 +106,7 @@ function usePaged<T = any>(
   const [rows, setRows] = useState<T[]>([]);
   const [count, setCount] = useState(0);
   useEffect(() => {
+    let cancelled = false;
     const t = setTimeout(async () => {
       const from = (page - 1) * PAGE_SIZE;
       const to = from + PAGE_SIZE - 1;
@@ -122,15 +127,17 @@ function usePaged<T = any>(
         const { data: ownRows, count: ownCount, error: ownError } = await ownQuery;
         if (ownError) {
           toast.error(`Erro ao consultar composições próprias: ${ownError.message}`);
-          setRows([]); setCount(0); return;
+          if (!cancelled) { setRows([]); setCount(0); }
+          return;
         }
         const effectiveUf = uf === '__all' ? 'PB' : uf;
         const effectiveMes = toMesRef(mes || '');
         const pricedOwnRows = await Promise.all((ownRows ?? []).map(async (r: any) => {
-          const [{ data: desonerado }, { data: naoDesonerado }] = await Promise.all([
+          const [{ data: desonerado, error: desoneradoError }, { data: naoDesonerado, error: naoDesoneradoError }] = await Promise.all([
             supabase.rpc('calcular_custo_composicao', { p_fonte: r.fonte, p_codigo: r.codigo, p_uf: effectiveUf, p_mes_ref: effectiveMes, p_regime: 'desonerado' }),
             supabase.rpc('calcular_custo_composicao', { p_fonte: r.fonte, p_codigo: r.codigo, p_uf: effectiveUf, p_mes_ref: effectiveMes, p_regime: 'nao_desonerado' }),
           ]);
+          if (desoneradoError || naoDesoneradoError) throw (desoneradoError ?? naoDesoneradoError);
           return {
           id: `${r.fonte}:${r.codigo}`,
           codigo: r.codigo,
@@ -144,7 +151,11 @@ function usePaged<T = any>(
           preco_nao_desonerado: Number(naoDesonerado ?? 0),
           custo_desonerado: Number(desonerado ?? 0),
           };
-        }));
+        })).catch((error: any) => {
+          if (!cancelled) toast.error(`Erro ao calcular composição própria: ${error?.message ?? "função de cálculo indisponível"}`);
+          return [];
+        });
+        if (cancelled) return;
         setRows(pricedOwnRows as any);
         setCount(ownCount ?? 0);
         return;
@@ -174,8 +185,7 @@ function usePaged<T = any>(
         }
         matchingCodes = Array.from(new Set([...(codeRows ?? []), ...(descRows ?? [])].map((r: any) => String(r.codigo))));
         if (!matchingCodes.length) {
-          setRows([]);
-          setCount(0);
+          if (!cancelled) { setRows([]); setCount(0); }
           return;
         }
         query = query.in(codeColumn, matchingCodes);
@@ -184,8 +194,7 @@ function usePaged<T = any>(
       if (error) {
         console.error("Erro ao consultar base de preços", error);
         toast.error(`Erro ao consultar a base: ${error.message}`);
-        setRows([]);
-        setCount(0);
+        if (!cancelled) { setRows([]); setCount(0); }
         return;
       }
       
@@ -198,8 +207,7 @@ function usePaged<T = any>(
       if (metadataError) {
         console.error("Erro ao consultar descrições do catálogo", metadataError);
         toast.error(`Erro ao consultar descrições: ${metadataError.message}`);
-        setRows([]);
-        setCount(0);
+        if (!cancelled) { setRows([]); setCount(0); }
         return;
       }
       const metadataMap = new Map<string, any>((metadata ?? []).map((r: any) => [String(r.codigo), r]));
@@ -218,10 +226,11 @@ function usePaged<T = any>(
         custo_nao_desonerado: r.custo_nao_desonerado || 0,
         origem: r.catalogo_insumos?.origem || ''
       }));
+      if (cancelled) return;
       setRows(flat as any);
       setCount(c ?? 0);
     }, 250);
-    return () => clearTimeout(t);
+    return () => { cancelled = true; clearTimeout(t); };
   }, [table, columns, uf, mes, fonte, q, page, reloadKey]);
   return { rows, count };
 }
@@ -247,10 +256,11 @@ function Pager({ page, setPage, count }: { page: number; setPage: (n: number) =>
 
 async function computeCompTotals(comp: { codigo: string; fonte: string; uf?: string | null; mes_ref?: string | null }, uf: string, mes: string) {
   const args = { p_fonte: comp.fonte, p_codigo: comp.codigo, p_uf: uf === "__all" ? (comp.uf || "PB") : uf, p_mes_ref: toMesRef(mes || comp.mes_ref || "") || "" };
-  const [{ data: deson }, { data: naoDeson }] = await Promise.all([
+  const [{ data: deson, error: desonError }, { data: naoDeson, error: naoDesonError }] = await Promise.all([
     supabase.rpc("calcular_custo_composicao", { ...args, p_regime: "desonerado" }),
     supabase.rpc("calcular_custo_composicao", { ...args, p_regime: "nao_desonerado" }),
   ]);
+  if (desonError || naoDesonError) throw (desonError ?? naoDesonError);
   return { deson: Number(deson) || 0, nao_deson: Number(naoDeson) || 0 };
 }
 
@@ -288,16 +298,20 @@ function CompList({ uf, mes, fonte, reloadKey, onReload }: { uf: string; mes: st
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const entries = await Promise.all(rows.map(async (r: any) => {
-        if (r.fonte !== PROPRIA) {
+      try {
+        const entries = await Promise.all(rows.map(async (r: any) => {
+        if (!isPropriaFonte(r.fonte)) {
           return [r.id, { deson: Number(r.custo_desonerado) || 0, nao_deson: Number(r.custo_nao_desonerado) || 0 }] as const;
         }
         return [r.id, await computeCompTotals(r, uf, mes)] as const;
-      }));
-      if (cancelled) return;
-      const map: Record<string, { deson: number; nao_deson: number }> = {};
-      entries.forEach(([id, v]) => { map[id] = v; });
-      setComputed(map);
+        }));
+        if (cancelled) return;
+        const map: Record<string, { deson: number; nao_deson: number }> = {};
+        entries.forEach(([id, v]) => { map[id] = v; });
+        setComputed(map);
+      } catch (error: any) {
+        if (!cancelled) toast.error(`Erro ao calcular composição própria: ${error?.message ?? "função de cálculo indisponível"}`);
+      }
     })();
     return () => { cancelled = true; };
   }, [rows, uf, mes]);
@@ -351,7 +365,7 @@ function CompList({ uf, mes, fonte, reloadKey, onReload }: { uf: string; mes: st
                 <td className="num">{fmtBRL(d)}</td>
                 <td className="num">{fmtBRL(n)}</td>
                 <td className="text-right">
-                  {r.fonte === PROPRIA && (
+                  {isPropriaFonte(r.fonte) && (
                     <div className="flex justify-end gap-2">
                       <button onClick={()=>duplicate(r)} className="text-primary hover:opacity-70" title="Duplicar como modelo"><Copy className="size-4"/></button>
                       <button onClick={()=>setShareRow(r)} className="text-primary hover:opacity-70" title="Compartilhar com outra empresa"><Share2 className="size-4"/></button>
@@ -454,7 +468,7 @@ function CpuSheet({ row, uf, mes, onClose }: { row: any | null; uf: string; mes:
       const { data: itens } = await (supabase as any)
         .from("catalogo_composicao_itens")
         .select("*")
-        .eq("fonte", row.fonte)
+        .in("fonte", Array.from(new Set([row.fonte, PROPRIA, "PROPRIA"])) )
         .eq("codigo_composicao", row.codigo);
 
       if (!itens || itens.length === 0) {
@@ -469,7 +483,7 @@ function CpuSheet({ row, uf, mes, onClose }: { row: any | null; uf: string; mes:
         let fonteItem = String(i.fonte_item || "");
         const codeVariants = Array.from(new Set([String(i.codigo_item), String(i.codigo_item).padStart(8, "0")]));
         let prices: any[] = [];
-        if (!fonteItem && row.fonte === PROPRIA) {
+        if (!fonteItem && isPropriaFonte(row.fonte)) {
           if (i.tipo_item === "INSUMO") {
             let priceQuery: any = (supabase as any).from("precos_historicos_insumos")
               .select("fonte,preco_desonerado,preco_nao_desonerado,uf,mes_ref")
