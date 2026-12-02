@@ -284,7 +284,7 @@ function CompList({ uf, mes, fonte, reloadKey, onReload }: { uf: string; mes: st
   );
   useEffect(() => {
     if (mes) return;
-    const fontes = Array.from(new Set(rows.map((r: any) => r.fonte)));
+    const fontes = Array.from(new Set(rows.map((r: any) => r.fonte))).filter(f => !isPropriaFonte(f));
     (async () => {
       const out: Record<string, string> = {};
       await Promise.all(fontes.map(async (f) => {
@@ -301,6 +301,9 @@ function CompList({ uf, mes, fonte, reloadKey, onReload }: { uf: string; mes: st
       try {
         const entries = await Promise.all(rows.map(async (r: any) => {
         if (!isPropriaFonte(r.fonte)) {
+          return [r.id, { deson: Number(r.custo_desonerado) || 0, nao_deson: Number(r.custo_nao_desonerado) || 0 }] as const;
+        }
+        if (Number(r.custo_desonerado) > 0 || Number(r.custo_nao_desonerado) > 0) {
           return [r.id, { deson: Number(r.custo_desonerado) || 0, nao_deson: Number(r.custo_nao_desonerado) || 0 }] as const;
         }
         return [r.id, await computeCompTotals(r, uf, mes)] as const;

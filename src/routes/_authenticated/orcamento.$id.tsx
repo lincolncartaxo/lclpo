@@ -1681,15 +1681,27 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
         ? fatorConfigurado
         : precoOriginal > 0 ? Number(item.preco_unitario ?? 0) / precoOriginal : 1;
       const { data: rows, error: rowsError } = await db.from("catalogo_composicao_itens")
-        .select("tipo_item,codigo_item,coeficiente,fonte_item")
+        .select("tipo_item,codigo_item,coeficiente,fonte_item,cotacao_id")
         .eq("fonte", item.fonte)
         .eq("codigo_composicao", item.codigo);
       if (rowsError) throw new Error(`Erro ao carregar ${item.fonte} ${item.codigo}: ${rowsError.message}`);
       if (!rows?.length) return [];
 
+      const quoteRows = rows.filter((row: any) => Boolean(row.cotacao_id) || String(row.fonte_item || "").toUpperCase() === "COTAÇÃO" || String(row.tipo_item || "").toUpperCase() === "COTACAO" || /^COT[-_]/i.test(String(row.codigo_item || "")));
+      const quoteIds = Array.from(new Set(quoteRows.map((row: any) => row.cotacao_id).filter(Boolean)));
+      const quoteCodes = Array.from(new Set(quoteRows.map((row: any) => String(row.codigo_item || "")).filter(Boolean)));
+      const [{ data: quoteById }, { data: quoteByCode }] = await Promise.all([
+        quoteIds.length ? db.from("cotacoes_empresa").select("id,codigo,descricao,unidade,tipo_item").in("id", quoteIds) : Promise.resolve({ data: [] }),
+        quoteCodes.length ? db.from("cotacoes_empresa").select("id,codigo,descricao,unidade,tipo_item").in("codigo", quoteCodes) : Promise.resolve({ data: [] }),
+      ]);
+      const quotes = new Map<string, any>();
+      [...(quoteById ?? []), ...(quoteByCode ?? [])].forEach((quote: any) => {
+        if (quote.id) quotes.set(`id:${quote.id}`, quote);
+        if (quote.codigo) quotes.set(`codigo:${String(quote.codigo)}`, quote);
+      });
       const codes: string[] = Array.from(new Set(rows.map((row: any) => String(row.codigo_item))));
       const codesLookup = Array.from(new Set(codes.flatMap(code => [code, code.padStart(8, "0")])));
-      const fontesItens = Array.from(new Set(rows.map((row: any) => String(row.fonte_item || item.fonte))));
+      const fontesItens = Array.from(new Set(rows.filter((row: any) => !quoteRows.includes(row)).map((row: any) => String(row.fonte_item || item.fonte))));
       const [{ data: insumoMeta, error: insumoError }, { data: composicaoMeta, error: composicaoError }] = await Promise.all([
         db.from("catalogo_insumos").select("codigo,descricao,unidade,fonte").in("fonte", fontesItens).in("codigo", codesLookup),
         db.from("catalogo_composicoes").select("codigo,descricao,unidade,fonte").in("fonte", fontesItens).in("codigo", codesLookup),
@@ -1702,7 +1714,7 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
       const uf = String((item as any).uf_precos || priceUfOf(orc)).toUpperCase();
       const { data: priceRows, error: priceError } = await db.from("precos_historicos_insumos")
         .select(`codigo_insumo,fonte,uf,${col}`)
-        .in("fonte", fontesItens)
+        .in("fonte", fontesItens.length ? fontesItens : ["__none__"])
         .in("codigo_insumo", codesLookup)
         .in("uf", [uf, "BR"])
         .eq("mes_ref", mes);
@@ -1714,21 +1726,37 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
         if (!prices.has(key) || isPreferredUf) prices.set(key, Number(priceRow[col] ?? 0));
       }
 
+      const priceCache = new Map<string, Promise<number>>();
       const detailRows = await Promise.all(rows.map(async (row: any) => {
         const fonteItem = String(row.fonte_item || item.fonte);
         const codeKey = normalizeCode(row.codigo_item);
-        const metadata = meta.get(`${fonteItem}:${codeKey}`) ?? {};
+        const quote = (row.cotacao_id ? quotes.get(`id:${row.cotacao_id}`) : null) ?? quotes.get(`codigo:${String(row.codigo_item)}`);
+        const metadata = quote ?? meta.get(`${fonteItem}:${codeKey}`) ?? {};
         let price = prices.get(`${fonteItem}:${codeKey}`) ?? 0;
-        if (String(row.tipo_item).toUpperCase() === "COMPOSICAO") {
-          const { data: childPrice, error } = await db.rpc("calcular_custo_composicao", {
-            p_fonte: fonteItem, p_codigo: String(row.codigo_item), p_uf: uf, p_mes_ref: mes, p_regime: regime,
-          });
-          if (error) throw new Error(`Erro ao calcular ${fonteItem} ${row.codigo_item}: ${error.message}`);
-          price = Number(childPrice ?? 0);
+        if (quote) {
+          const cacheKey = `cotacao:${quote.id}:${regime}`;
+          if (!priceCache.has(cacheKey)) {
+            priceCache.set(cacheKey, db.rpc("calcular_cotacao", { p_cotacao_id: quote.id }).then(({ data, error }: any) => {
+              if (error) throw new Error(`Erro ao calcular cotação ${quote.codigo || quote.id}: ${error.message}`);
+              return Number(data ?? 0);
+            }));
+          }
+          price = await priceCache.get(cacheKey)!;
+        } else if (String(row.tipo_item).toUpperCase() === "COMPOSICAO") {
+          const cacheKey = `composicao:${fonteItem}:${row.codigo_item}:${uf}:${mes}:${regime}`;
+          if (!priceCache.has(cacheKey)) {
+            priceCache.set(cacheKey, db.rpc("calcular_custo_composicao", {
+              p_fonte: fonteItem, p_codigo: String(row.codigo_item), p_uf: uf, p_mes_ref: mes, p_regime: regime,
+            }).then(({ data, error }: any) => {
+              if (error) throw new Error(`Erro ao calcular ${fonteItem} ${row.codigo_item}: ${error.message}`);
+              return Number(data ?? 0);
+            }));
+          }
+          price = await priceCache.get(cacheKey)!;
         }
         price *= fatorPrecoLicitado;
         const subtotal = Math.round((Number(row.coeficiente ?? 0) * price + Number.EPSILON) * 100) / 100;
-        return { composicao: item.codigo, fonte: item.fonte, ...row, descricao: metadata.descricao ?? "", unidade: metadata.unidade ?? "", preco_unitario: price, subtotal, isParent: false };
+        return { composicao: item.codigo, fonte: item.fonte, ...row, fonte_item: quote ? "COTAÇÃO" : fonteItem, descricao: metadata.descricao ?? row.codigo_item ?? "", unidade: metadata.unidade ?? "", preco_unitario: price, subtotal, isParent: false };
       }));
       const subtotalAnaliticoUnitario = detailRows.reduce((sum, row) => sum + Number(row.subtotal ?? 0), 0);
       const fatorAplicado = Number((item as any).fator_preco_licitado);
