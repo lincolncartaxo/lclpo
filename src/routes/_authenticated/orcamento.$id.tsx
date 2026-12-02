@@ -1600,7 +1600,7 @@ const RELATORIO_TABS = [
 
 function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, totalComBdi, transferegovOnly = false }: any) {
   const [sel, setSel] = useState<Record<string, boolean>>(
-    Object.fromEntries(RELATORIO_TABS.map(t => [t.key, true]))
+    Object.fromEntries(RELATORIO_TABS.map(t => [t.key, t.key !== "composicao"]))
   );
   const reportBdis = (bdis.length ? bdis : [{
     id: "legacy",
@@ -1627,7 +1627,7 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
   const [etapasExtra] = useEtapasExtra(orcId);
   const [somenteProprias, setSomenteProprias] = useState(false);
   const [analiticas, setAnaliticas] = useState<any[]>([]);
-  const [analiticasLoading, setAnaliticasLoading] = useState(true);
+  const [analiticasLoading, setAnaliticasLoading] = useState(false);
   const [analiticasError, setAnaliticasError] = useState<string | null>(null);
   const [analiticasConflicts, setAnaliticasConflicts] = useState<any[]>([]);
   const [analiticasRetry, setAnaliticasRetry] = useState(0);
@@ -1647,6 +1647,12 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
     })();
   }, [orcId]);
   useEffect(() => {
+    if (!sel.composicao) {
+      setAnaliticasLoading(false);
+      setAnaliticasError(null);
+      setAnaliticas([]);
+      return;
+    }
     let cancelled = false;
     const mes = parseRef(orc.ref_precos).mes || "";
     const regime = orc.regime === "desonerado" ? "desonerado" : "nao_desonerado";
@@ -1790,7 +1796,7 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
       }
     })();
     return () => { cancelled = true; };
-  }, [items, somenteProprias, orc.ref_precos, orc.uf, orc.uf_precos, orc.regime, analiticasRetry]);
+  }, [items, somenteProprias, orc.ref_precos, orc.uf, orc.uf_precos, orc.regime, analiticasRetry, sel.composicao]);
   const etapasExistentes = useMemo(() => {
     const set = new Set<string>();
     (items as Item[]).forEach(i => { if (i.etapa) set.add(i.etapa); });
@@ -2605,7 +2611,7 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
     <div className="mt-4 max-w-2xl space-y-4">
       {transferegovOnly && <Button variant="outline" onClick={()=>{ setTgErros(null); setTgValidado(false); setTgOpen(true); }}><FileDown className="mr-2 size-4"/>Configurar envio ao Transferegov</Button>}
       <div className={transferegovOnly ? "hidden" : "space-y-4"}>
-      <p className="text-sm text-muted-foreground">Selecione as abas que devem compor o relatório. Por padrão todas estão selecionadas.</p>
+      <p className="text-sm text-muted-foreground">Selecione as abas que devem compor o relatório. As composições analíticas são carregadas somente quando selecionadas.</p>
       <div className="flex gap-2 text-xs">
         <button className="underline text-muted-foreground" onClick={()=>all(true)}>Selecionar todas</button>
         <button className="underline text-muted-foreground" onClick={()=>all(false)}>Limpar</button>
