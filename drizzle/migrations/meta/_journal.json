@@ -155,6 +155,13 @@
       "when": 1795689557054,
       "tag": "0021_allow_same_company_edit_composicao_propria",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796232426654,
+      "tag": "0022_harden_calcular_custo_composicao_invoker_static_sql",
+      "breakpoints": true
     }
   ]
 }
