@@ -117,14 +117,21 @@ function usePaged<T = any>(
       if (!isInsumo && fonte === PROPRIA) {
         let ownQuery: any = (supabase as any).from('catalogo_composicoes')
           .select('codigo,descricao,unidade,fonte,organization_id', { count: 'estimated' })
-          .eq('fonte', PROPRIA).range(from, to);
+          .in('fonte', [PROPRIA, 'PROPRIA']).range(from, to);
         if (q.trim()) ownQuery = ownQuery.or(`codigo.ilike.%${q.trim()}%,descricao.ilike.%${q.trim()}%`);
         const { data: ownRows, count: ownCount, error: ownError } = await ownQuery;
         if (ownError) {
           toast.error(`Erro ao consultar composições próprias: ${ownError.message}`);
           setRows([]); setCount(0); return;
         }
-        setRows((ownRows ?? []).map((r: any) => ({
+        const effectiveUf = uf === '__all' ? 'PB' : uf;
+        const effectiveMes = toMesRef(mes || '');
+        const pricedOwnRows = await Promise.all((ownRows ?? []).map(async (r: any) => {
+          const [{ data: desonerado }, { data: naoDesonerado }] = await Promise.all([
+            supabase.rpc('calcular_custo_composicao', { p_fonte: r.fonte, p_codigo: r.codigo, p_uf: effectiveUf, p_mes_ref: effectiveMes, p_regime: 'desonerado' }),
+            supabase.rpc('calcular_custo_composicao', { p_fonte: r.fonte, p_codigo: r.codigo, p_uf: effectiveUf, p_mes_ref: effectiveMes, p_regime: 'nao_desonerado' }),
+          ]);
+          return {
           id: `${r.fonte}:${r.codigo}`,
           codigo: r.codigo,
           fonte: r.fonte,
@@ -132,9 +139,13 @@ function usePaged<T = any>(
           mes_ref: null,
           descricao: r.descricao,
           unidade: r.unidade,
-          custo_desonerado: 0,
-          custo_nao_desonerado: 0,
-        })) as any);
+          custo_nao_desonerado: Number(naoDesonerado ?? 0),
+          preco_desonerado: Number(desonerado ?? 0),
+          preco_nao_desonerado: Number(naoDesonerado ?? 0),
+          custo_desonerado: Number(desonerado ?? 0),
+          };
+        }));
+        setRows(pricedOwnRows as any);
         setCount(ownCount ?? 0);
         return;
       }
@@ -477,13 +488,19 @@ function CpuSheet({ row, uf, mes, onClose }: { row: any | null; uf: string; mes:
         }
         fonteItem = fonteItem || String(row.fonte);
         const metaTable = i.tipo_item === "COMPOSICAO" ? "catalogo_composicoes" : "catalogo_insumos";
-        const meta = (await (supabase as any).from(metaTable).select("codigo,descricao,unidade").eq("fonte", fonteItem).in("codigo", codeVariants).limit(1)).data?.[0];
+        const quoteMeta = i.cotacao_id
+          ? (await (supabase as any).from("cotacoes_empresa").select("codigo,descricao,unidade").eq("id", i.cotacao_id).maybeSingle()).data
+          : null;
+        const meta = quoteMeta ?? (await (supabase as any).from(metaTable).select("codigo,descricao,unidade").eq("fonte", fonteItem).in("codigo", codeVariants).limit(1)).data?.[0];
         let deson = 0;
         let naoDeson = 0;
         if (i.tipo_item === "COMPOSICAO") {
           const desonResult = await supabase.rpc("calcular_custo_composicao", { p_fonte: fonteItem, p_codigo: String(i.codigo_item), p_uf: effUf, p_mes_ref: effMes, p_regime: "desonerado" });
           const naoResult = await supabase.rpc("calcular_custo_composicao", { p_fonte: fonteItem, p_codigo: String(i.codigo_item), p_uf: effUf, p_mes_ref: effMes, p_regime: "nao_desonerado" });
           deson = Number(desonResult.data ?? 0); naoDeson = Number(naoResult.data ?? 0);
+        } else if (i.cotacao_id) {
+          const { data: quotePrice } = await supabase.rpc("calcular_cotacao", { p_cotacao_id: i.cotacao_id });
+          deson = Number(quotePrice ?? 0); naoDeson = Number(quotePrice ?? 0);
         } else {
           if (!prices.length || prices[0]?.fonte !== fonteItem) {
             let priceQuery: any = (supabase as any).from("precos_historicos_insumos")
