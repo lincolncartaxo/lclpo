@@ -556,14 +556,14 @@ function CpuSheet({ row, uf, mes, onClose }: { row: any | null; uf: string; mes:
         <div className="mt-4 overflow-x-auto rounded border">
           <table className="budget-table">
             <thead><tr>
-              <th>Tipo</th><th>Código</th><th>Descrição</th><th>Un.</th><th className="num">Coef.</th>
+              <th>Fonte</th><th>Tipo</th><th>Código</th><th>Descrição</th><th>Un.</th><th className="num">Coef.</th>
               <th className="num">Pr. Deson.</th><th className="num">Tot. Deson.</th>
               <th className="num">Pr. Não Deson.</th><th className="num">Tot. Não Deson.</th>
             </tr></thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id}>
-                  <td>{r.tipo_item ?? "—"}</td>
+                  <td>{r.fonte_item ?? "—"}</td><td>{r.tipo_item ?? "—"}</td>
                   <td>{r.codigo_item ?? "—"}</td>
                   <td>{r.descricao}</td>
                   <td>{r.unidade ?? "—"}</td>
@@ -575,7 +575,7 @@ function CpuSheet({ row, uf, mes, onClose }: { row: any | null; uf: string; mes:
                 </tr>
               ))}
               {!loading && rows.length === 0 && (
-                <tr><td colSpan={9} className="text-center text-muted-foreground py-6 text-xs italic">
+                <tr><td colSpan={10} className="text-center text-muted-foreground py-6 text-xs italic">
                   Nenhum item de composição cadastrado para este código.
                 </td></tr>
               )}
@@ -583,7 +583,7 @@ function CpuSheet({ row, uf, mes, onClose }: { row: any | null; uf: string; mes:
             {rows.length > 0 && (
               <tfoot>
                 <tr className="font-semibold bg-muted/50">
-                  <td colSpan={6} className="text-right">Total</td>
+                  <td colSpan={7} className="text-right">Total</td>
                   <td className="num">{fmtBRL(totalDeson)}</td>
                   <td></td>
                   <td className="num">{fmtBRL(totalNaoDeson)}</td>
@@ -621,7 +621,7 @@ function ItemPickerDialog({
   uf: string; mes_ref: string;
   onPick: (item: PickedItem) => void;
 }) {
-  const [tipo, setTipo] = useState<"INSUMO" | "COMPOSICAO" | "COTACAO">("INSUMO");
+  const [tipo, setTipo] = useState<"INSUMO" | "COMPOSICAO">("INSUMO");
   const [fonte, setFonte] = useState("__all");
   const [q, setQ] = useState("");
   const [results, setResults] = useState<PickedItem[]>([]);
@@ -634,17 +634,13 @@ function ItemPickerDialog({
     const t = setTimeout(async () => {
       if (!q.trim()) { setResults([]); return; }
       setLoading(true);
-      if (tipo === "COTACAO") {
+      if (fonte === "COTAÇÃO") {
         const codeQuery = (supabase as any).from("cotacoes_empresa")
           .select("id,codigo,descricao,unidade,tipo_item")
           .order("updated_at", { ascending: false }).limit(20);
         const descriptionQuery = (supabase as any).from("cotacoes_empresa")
           .select("id,codigo,descricao,unidade,tipo_item")
           .order("updated_at", { ascending: false }).limit(20);
-        if (fonte !== "__all") {
-          codeQuery.eq("fonte", fonte);
-          descriptionQuery.eq("fonte", fonte);
-        }
         codeQuery.ilike("codigo", `%${q.trim()}%`);
         const keywords = searchKeywords(q);
         keywords.forEach(keyword => { descriptionQuery.ilike("descricao", `%${keyword}%`); });
@@ -750,12 +746,11 @@ function ItemPickerDialog({
         <div className="flex gap-2 items-end mb-2">
           <div className="grid gap-1">
             <Label className="text-xs">Tipo</Label>
-            <Select value={tipo} onValueChange={(v) => setTipo(v as "INSUMO" | "COMPOSICAO" | "COTACAO")}>
+            <Select value={tipo} onValueChange={(v) => setTipo(v as "INSUMO" | "COMPOSICAO")} disabled={fonte === "COTAÇÃO"}>
               <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="INSUMO">Insumo</SelectItem>
                 <SelectItem value="COMPOSICAO">Composição</SelectItem>
-                <SelectItem value="COTACAO">Cotação</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -765,6 +760,7 @@ function ItemPickerDialog({
               <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="__all">Todas as fontes</SelectItem>
+                <SelectItem value="COTAÇÃO">COTAÇÃO</SelectItem>
                 {FONTES.map(f => <SelectItem key={f} value={f}>{f}</SelectItem>)}
               </SelectContent>
             </Select>
