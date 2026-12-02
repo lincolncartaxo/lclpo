@@ -569,9 +569,10 @@ function CpuSheet({ row, uf, mes, onClose }: { row: any | null; uf: string; mes:
 
 /* ---------- ITEM PICKER (busca em base_insumos OU base_composicoes) ---------- */
 type PickedItem = {
-  tipo: "INSUMO" | "COMPOSICAO";
+  tipo: "INSUMO" | "COMPOSICAO" | "COTACAO";
   fonte: string;
   codigo: string;
+  cotacao_id?: string;
   descricao: string;
   unidade: string | null;
   preco_desonerado: number;
@@ -587,7 +588,7 @@ function ItemPickerDialog({
   uf: string; mes_ref: string;
   onPick: (item: PickedItem) => void;
 }) {
-  const [tipo, setTipo] = useState<"INSUMO" | "COMPOSICAO">("INSUMO");
+  const [tipo, setTipo] = useState<"INSUMO" | "COMPOSICAO" | "COTACAO">("INSUMO");
   const [fonte, setFonte] = useState("__all");
   const [q, setQ] = useState("");
   const [results, setResults] = useState<PickedItem[]>([]);
@@ -600,6 +601,24 @@ function ItemPickerDialog({
     const t = setTimeout(async () => {
       if (!q.trim()) { setResults([]); return; }
       setLoading(true);
+      if (tipo === "COTACAO") {
+        let query: any = (supabase as any).from("cotacoes_empresa")
+          .select("id,codigo,descricao,unidade")
+          .order("updated_at", { ascending: false }).limit(20);
+        if (fonte !== "__all") query = query.eq("fonte", fonte);
+        const keywords = searchKeywords(q);
+        keywords.forEach(keyword => { query = query.ilike("descricao", `%${keyword}%`); });
+        const { data } = await query;
+        const quoteRows = await Promise.all((data ?? []).map(async (row: any) => {
+          const { data: price } = await (supabase as any).rpc("calcular_cotacao", { p_cotacao_id: row.id });
+          return {
+            tipo, fonte: "COTAÇÃO", cotacao_id: row.id, codigo: row.codigo || row.id.slice(0, 8),
+            descricao: row.descricao, unidade: row.unidade,
+            preco_desonerado: Number(price) || 0, preco_nao_desonerado: Number(price) || 0,
+          } as PickedItem;
+        }));
+        setResults(quoteRows); setLoading(false); return;
+      }
       const isInsumo = tipo === "INSUMO";
       const catalogTable = isInsumo ? "catalogo_insumos" : "catalogo_composicoes";
       const priceTable = isInsumo ? "precos_historicos_insumos" : "precos_historicos_composicoes";
@@ -678,11 +697,12 @@ function ItemPickerDialog({
         <div className="flex gap-2 items-end mb-2">
           <div className="grid gap-1">
             <Label className="text-xs">Tipo</Label>
-            <Select value={tipo} onValueChange={(v) => setTipo(v as any)}>
+            <Select value={tipo} onValueChange={(v) => setTipo(v as "INSUMO" | "COMPOSICAO" | "COTACAO")}>
               <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="INSUMO">Insumo</SelectItem>
                 <SelectItem value="COMPOSICAO">Composição</SelectItem>
+                <SelectItem value="COTACAO">Cotação</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -739,9 +759,16 @@ function EditarComposicaoDialog({ row, onClose, onSaved }: { row: any | null; on
     setDescricao(row.descricao ?? ""); setUnidade(row.unidade ?? ""); setLoading(true);
     (async () => {
       const { data } = await (supabase as any).from("catalogo_composicao_itens")
-        .select("codigo_item,tipo_item,coeficiente,fonte_item")
+        .select("codigo_item,tipo_item,coeficiente,fonte_item,cotacao_id")
         .eq("fonte", PROPRIA).eq("codigo_composicao", row.codigo);
       const enriched = await Promise.all((data ?? []).map(async (x: any) => {
+        if (String(x.tipo_item).toUpperCase() === "COTACAO") {
+          const { data: quote } = await (supabase as any).from("cotacoes_empresa")
+            .select("descricao,unidade")
+            .eq("id", x.cotacao_id)
+            .maybeSingle();
+          return { ...x, fonte_item: "COTAÇÃO", descricao: quote?.descricao ?? x.codigo_item, unidade: quote?.unidade ?? "", coeficiente: String(x.coeficiente ?? 0) };
+        }
         const table = x.tipo_item === "COMPOSICAO" ? "catalogo_composicoes" : "catalogo_insumos";
         const codeVariants = Array.from(new Set([String(x.codigo_item), String(x.codigo_item).padStart(8, "0")]));
         let fonte = String(x.fonte_item || "");
@@ -765,13 +792,13 @@ function EditarComposicaoDialog({ row, onClose, onSaved }: { row: any | null; on
   }, [row]);
   const save = async () => {
     if (!row || !descricao.trim()) return toast.error("Descrição obrigatória");
-    const invalid = lines.some(l => !String(l.codigo_item ?? "").trim() || !String(l.fonte_item ?? "").trim() || !["INSUMO", "COMPOSICAO"].includes(String(l.tipo_item).toUpperCase()));
+    const invalid = lines.some(l => !String(l.codigo_item ?? "").trim() || !String(l.fonte_item ?? "").trim() || !["INSUMO", "COMPOSICAO", "COTACAO"].includes(String(l.tipo_item).toUpperCase()) || (String(l.tipo_item).toUpperCase() === "COTACAO" && !String(l.cotacao_id ?? "").trim()));
     if (invalid) return toast.error("Preencha fonte, tipo e código de todos os subitens");
     const { error } = await (supabase as any).rpc("salvar_composicao_propria", {
       payload: { codigo: row.codigo, descricao: descricao.trim(), unidade: unidade.trim() || null },
       itens: lines.map(l => ({
         fonte_item: l.fonte_item, tipo_item: String(l.tipo_item).toUpperCase(),
-        codigo_item: String(l.codigo_item).trim(), coeficiente: Number(String(l.coeficiente).replace(",", ".")) || 0,
+        codigo_item: String(l.codigo_item).trim(), cotacao_id: l.cotacao_id || null, coeficiente: Number(String(l.coeficiente).replace(",", ".")) || 0,
       })),
     });
     if (error) return toast.error(`Erro ao salvar composição: ${error.message}`);
@@ -791,7 +818,7 @@ function EditarComposicaoDialog({ row, onClose, onSaved }: { row: any | null; on
       <div className="flex gap-2 justify-end"><Button type="button" size="sm" variant="secondary" onClick={()=>{setPickerIndex(null);setPickerOpen(true);}}><Plus className="size-3 mr-1"/>Adicionar do banco</Button><Button type="button" size="sm" variant="outline" onClick={addBlank}><Plus className="size-3 mr-1"/>Adicionar linha</Button></div>
       <div className="rounded border max-h-72 overflow-auto"><table className="budget-table"><thead><tr><th>Fonte</th><th>Tipo</th><th>Código</th><th>Descrição</th><th>Un.</th><th>Coeficiente</th><th></th></tr></thead><tbody>{lines.map((l,i)=><tr key={`${l.codigo_item}-${i}`}>
         <td><Input className="h-8 w-28" value={l.fonte_item ?? ""} onChange={e=>setLines(prev=>prev.map((x,j)=>j===i?{...x,fonte_item:e.target.value}:x))}/></td>
-        <td><Select value={String(l.tipo_item).toUpperCase()} onValueChange={v=>setLines(prev=>prev.map((x,j)=>j===i?{...x,tipo_item:v}:x))}><SelectTrigger className="h-8 w-32"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="INSUMO">INSUMO</SelectItem><SelectItem value="COMPOSICAO">COMPOSIÇÃO</SelectItem></SelectContent></Select></td>
+        <td><Select value={String(l.tipo_item).toUpperCase()} onValueChange={v=>setLines(prev=>prev.map((x,j)=>j===i?{...x,tipo_item:v}:x))}><SelectTrigger className="h-8 w-32"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="INSUMO">INSUMO</SelectItem><SelectItem value="COMPOSICAO">COMPOSIÇÃO</SelectItem><SelectItem value="COTACAO">COTAÇÃO</SelectItem></SelectContent></Select></td>
         <td><div className="flex gap-1"><Input className="h-8 w-32" value={l.codigo_item ?? ""} onChange={e=>setLines(prev=>prev.map((x,j)=>j===i?{...x,codigo_item:e.target.value,descricao:"",unidade:""}:x))}/><Button type="button" variant="outline" size="icon" className="size-8" title="Pesquisar código no banco" onClick={()=>{setPickerIndex(i);setPickerOpen(true);}}><Search className="size-3"/></Button></div></td>
         <td className="min-w-64 text-xs">{l.descricao || <span className="text-muted-foreground">Descrição não encontrada</span>}</td>
         <td>{l.unidade || "—"}</td>
@@ -830,7 +857,7 @@ function NovaComposicaoDialog({ open, setOpen, onCreated }: { open: boolean; set
     const { error } = await (supabase as any).rpc("salvar_composicao_propria", {
       payload: { codigo: f.codigo.trim(), descricao: f.descricao.trim(), unidade: f.unidade.trim() || null },
       itens: lines.map(l => ({
-        fonte_item: l.fonte, tipo_item: l.tipo, codigo_item: l.codigo,
+        fonte_item: l.fonte, tipo_item: l.tipo, codigo_item: l.codigo, cotacao_id: l.cotacao_id || null,
         coeficiente: Number(l.coeficiente.replace(",", ".")) || 0,
       })),
     });

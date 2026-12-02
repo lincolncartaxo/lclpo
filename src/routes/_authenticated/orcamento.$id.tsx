@@ -1074,9 +1074,16 @@ function AddItemDialog({ orcId, open, setOpen, onAdded, nextOrdem, regime, uf, r
       uf_precos: itemUf || null,
       cotacao_id: r.cotacao_id || null,
     };
-    const result = editingItem
+    let result = editingItem
       ? await (supabase.from("orcamento_itens") as any).update(payload).eq("id", editingItem.id)
       : await (supabase.from("orcamento_itens") as any).insert({ orcamento_id: orcId, ordem: nextOrdem, etapa: null, ...payload });
+    if (result.error && /uf_precos|schema cache/i.test(result.error.message)) {
+      const { uf_precos: _ufPrecos, ...payloadCompat } = payload;
+      result = editingItem
+        ? await (supabase.from("orcamento_itens") as any).update(payloadCompat).eq("id", editingItem.id)
+        : await (supabase.from("orcamento_itens") as any).insert({ orcamento_id: orcId, ordem: nextOrdem, etapa: null, ...payloadCompat });
+      if (!result.error) toast.warning("Item salvo sem a UF específica porque a coluna uf_precos ainda não foi criada no banco.");
+    }
     if (result.error) return toast.error(`Não foi possível ${editingItem ? "substituir" : "adicionar"} o item: ${result.error.message}`);
     if (!preco) toast.warning("Item salvo sem preço (insumos sem cotação para a UF/mês).");
     else toast.success(editingItem ? "Item substituído" : "Item adicionado");
