@@ -983,9 +983,19 @@ function AddItemDialog({ orcId, open, setOpen, onAdded, nextOrdem, regime, uf, r
 
   const resolvePrice = useCallback(async (r: any) => {
     if (r.tipo_item === "COTACAO") {
-      const { data, error } = await (supabase as any).rpc("calcular_cotacao", { p_cotacao_id: r.cotacao_id });
-      if (error) throw error;
-      return Number(data ?? 0);
+      const [{ data: quote, error: quoteError }, { data: proposals, error: proposalsError }] = await Promise.all([
+        (supabase as any).from("cotacoes_empresa").select("metodo_calculo").eq("id", r.cotacao_id).single(),
+        (supabase as any).from("cotacao_propostas").select("valor").eq("cotacao_id", r.cotacao_id),
+      ]);
+      if (quoteError) throw quoteError;
+      if (proposalsError) throw proposalsError;
+      const values = (proposals ?? []).map((p: any) => Number(p.valor)).filter(Number.isFinite);
+      if (!values.length) return 0;
+      if (quote?.metodo_calculo === "menor") return Math.min(...values);
+      if (quote?.metodo_calculo === "media") return values.reduce((sum: number, value: number) => sum + value, 0) / values.length;
+      const sorted = [...values].sort((a, b) => a - b);
+      const middle = Math.floor(sorted.length / 2);
+      return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
     }
     if (r.tipo_item === "COMPOSICAO") {
       const { data, error } = await supabase.rpc("calcular_custo_composicao" as any, {
@@ -1019,7 +1029,7 @@ function AddItemDialog({ orcId, open, setOpen, onAdded, nextOrdem, regime, uf, r
         const { data } = await quoteQuery;
         const quoteRows = (data ?? []).map((r: any) => ({ cotacao_id: r.id, codigo: r.codigo || r.id.slice(0, 8), fonte: "COTAÇÃO", descricao: r.descricao, unidade: r.unidade, tipo_item: "COTACAO" }));
         setResults(quoteRows); setPrices({});
-        const entries = await Promise.all(quoteRows.map(async (r: any) => { try { return [`${r.fonte}|${r.codigo}`, await resolvePrice(r)] as const; } catch { return [`${r.fonte}|${r.codigo}`, 0] as const; } }));
+        const entries = await Promise.all(quoteRows.map(async (r: any) => { try { return [`${r.fonte}|${r.cotacao_id}`, await resolvePrice(r)] as const; } catch { return [`${r.fonte}|${r.cotacao_id}`, 0] as const; } }));
         setPrices(Object.fromEntries(entries));
         return;
       }
@@ -1063,8 +1073,9 @@ function AddItemDialog({ orcId, open, setOpen, onAdded, nextOrdem, regime, uf, r
     let preco = 0;
     try {
       preco = await resolvePrice(r);
-    } catch {
-      preco = 0;
+    } catch (error: any) {
+      console.error("Erro ao calcular preço do item", error);
+      return toast.error(`Não foi possível calcular o preço: ${error?.message || "verifique as propostas e as permissões da cotação"}`);
     }
     const payload = {
       item: item || null,
@@ -1085,7 +1096,11 @@ function AddItemDialog({ orcId, open, setOpen, onAdded, nextOrdem, regime, uf, r
       if (!result.error) toast.warning("Item salvo sem a UF específica porque a coluna uf_precos ainda não foi criada no banco.");
     }
     if (result.error) return toast.error(`Não foi possível ${editingItem ? "substituir" : "adicionar"} o item: ${result.error.message}`);
-    if (!preco) toast.warning("Item salvo sem preço (insumos sem cotação para a UF/mês).");
+    if (!preco) {
+      toast.warning(r.tipo_item === "COTACAO"
+        ? "Item salvo sem preço porque a cotação ainda não possui propostas com valor."
+        : "Item salvo sem preço (insumo sem preço para a UF/mês).");
+    }
     else toast.success(editingItem ? "Item substituído" : "Item adicionado");
     setOpen(false); onAdded();
   };
@@ -1145,7 +1160,7 @@ function AddItemDialog({ orcId, open, setOpen, onAdded, nextOrdem, regime, uf, r
             <div className="mt-3 max-h-80 overflow-auto rounded border">
               <table className="budget-table">
                 <thead><tr><th>Tipo</th><th>Fonte</th><th>Cód.</th><th>Descrição</th><th>Un.</th><th className="num">Preço</th><th></th></tr></thead>
-                <tbody>{results.map((r,i)=>{ const pk = `${r.fonte}|${r.codigo}`; const pv = prices[pk]; return (<tr key={i}><td>{r.tipo_item === "COMPOSICAO" ? "Composição" : r.tipo_item === "COTACAO" ? "Cotação" : "Insumo"}</td><td>{r.fonte}</td><td>{r.codigo}</td><td>{r.descricao}</td><td>{r.unidade}</td><td className="num">{pv===undefined ? "…" : fmtBRL(pv)}</td><td><Button size="sm" variant="secondary" onClick={()=>addFromBase(r)}>{editingItem ? "Substituir" : "Adicionar"}</Button></td></tr>);})}</tbody>
+                <tbody>{results.map((r,i)=>{ const pk = r.tipo_item === "COTACAO" ? `${r.fonte}|${r.cotacao_id}` : `${r.fonte}|${r.codigo}`; const pv = prices[pk]; return (<tr key={r.tipo_item === "COTACAO" ? r.cotacao_id : `${r.fonte}|${r.codigo}|${i}`}><td>{r.tipo_item === "COMPOSICAO" ? "Composição" : r.tipo_item === "COTACAO" ? "Cotação" : "Insumo"}</td><td>{r.fonte}</td><td>{r.codigo}</td><td>{r.descricao}</td><td>{r.unidade}</td><td className="num">{pv===undefined ? "…" : fmtBRL(pv)}</td><td><Button size="sm" variant="secondary" onClick={()=>addFromBase(r)}>{editingItem ? "Substituir" : "Adicionar"}</Button></td></tr>);})}</tbody>
               </table>
             </div>
           </TabsContent>

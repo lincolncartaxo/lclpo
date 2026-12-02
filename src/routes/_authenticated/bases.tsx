@@ -610,7 +610,19 @@ function ItemPickerDialog({
         keywords.forEach(keyword => { query = query.ilike("descricao", `%${keyword}%`); });
         const { data } = await query;
         const quoteRows = await Promise.all((data ?? []).map(async (row: any) => {
-          const { data: price } = await (supabase as any).rpc("calcular_cotacao", { p_cotacao_id: row.id });
+          const [{ data: quote }, { data: proposals }] = await Promise.all([
+            (supabase as any).from("cotacoes_empresa").select("metodo_calculo").eq("id", row.id).single(),
+            (supabase as any).from("cotacao_propostas").select("valor").eq("cotacao_id", row.id),
+          ]);
+          const values = (proposals ?? []).map((p: any) => Number(p.valor)).filter(Number.isFinite);
+          let price = 0;
+          if (values.length && quote?.metodo_calculo === "menor") price = Math.min(...values);
+          else if (values.length && quote?.metodo_calculo === "media") price = values.reduce((sum: number, value: number) => sum + value, 0) / values.length;
+          else if (values.length) {
+            const sorted = [...values].sort((a, b) => a - b);
+            const middle = Math.floor(sorted.length / 2);
+            price = sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+          }
           return {
             tipo, fonte: "COTAÇÃO", cotacao_id: row.id, codigo: row.codigo || row.id.slice(0, 8),
             descricao: row.descricao, unidade: row.unidade,
