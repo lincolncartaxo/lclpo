@@ -828,7 +828,7 @@ function ExplosaoSheet({ row, onClose, regime, uf, mesRef }: { row: Item | null;
       const { data, error } = await (supabase as any)
         .from("catalogo_composicao_itens")
         .select("*")
-        .eq("fonte", row.fonte!)
+        .in("fonte", Array.from(new Set([row.fonte!, "PRÓPRIA", "PROPRIA"])))
         .eq("codigo_composicao", row.codigo!);
       if (error) {
         console.error("Erro ao carregar itens da composição", error);
@@ -846,15 +846,32 @@ function ExplosaoSheet({ row, onClose, regime, uf, mesRef }: { row: Item | null;
           fonteItem = sources?.[0]?.fonte ?? "";
         }
         fonteItem = fonteItem || String(row.fonte!);
+        const isQuote = Boolean(r.cotacao_id)
+          || String(r.fonte_item || "").toUpperCase() === "COTAÇÃO"
+          || String(r.tipo_item || "").toUpperCase() === "COTACAO"
+          || /^COT[-_]/i.test(String(r.codigo_item || ""));
+        let quote: any = null;
+        if (isQuote) {
+          let quoteQuery: any = (supabase as any).from("cotacoes_empresa")
+            .select("id,codigo,descricao,unidade,tipo_item");
+          quoteQuery = r.cotacao_id
+            ? quoteQuery.eq("id", r.cotacao_id)
+            : quoteQuery.eq("codigo", String(r.codigo_item));
+          quote = (await quoteQuery.maybeSingle()).data;
+        }
         const table = r.tipo_item === "COMPOSICAO" ? "catalogo_composicoes" : "catalogo_insumos";
         const codeVariants = [String(r.codigo_item), String(r.codigo_item).padStart(8, "0")];
         const { data: metadataRows } = await (supabase as any).from(table).select("codigo,descricao,unidade").eq("fonte", fonteItem).in("codigo", codeVariants).limit(1);
-        const metadata = metadataRows?.[0];
-        return { ...r, fonte_item: fonteItem, descricao: metadata?.descricao ?? "", unidade: metadata?.unidade ?? "" };
+        const metadata = quote ?? metadataRows?.[0];
+        return { ...r, cotacao_id: quote?.id ?? r.cotacao_id ?? null, fonte_item: quote ? "COTAÇÃO" : fonteItem, tipo_item: quote ? (String(quote.tipo_item).toLowerCase().includes("compos") ? "COMPOSICAO" : "INSUMO") : r.tipo_item, descricao: metadata?.descricao ?? quote?.descricao ?? r.codigo_item ?? "", unidade: metadata?.unidade ?? quote?.unidade ?? "" };
       }));
       setRows(itemsWithMeta);
       const entries = await Promise.all(itemsWithMeta.map(async (r: any) => {
         const fonteItem = String(r.fonte_item || row.fonte!);
+        if (r.cotacao_id || fonteItem.toUpperCase() === "COTAÇÃO") {
+          const { data: quotePrice } = await supabase.rpc("calcular_cotacao", { p_cotacao_id: r.cotacao_id });
+          return [String(r.cotacao_id || r.codigo_item), Number(quotePrice) || 0] as const;
+        }
         if (r.tipo_item !== "COMPOSICAO") {
           const col = regime === "desonerado" ? "preco_desonerado" : "preco_nao_desonerado";
           let query: any = (supabase as any).from("precos_historicos_insumos").select(`uf,${col}`).eq("fonte", fonteItem).in("codigo_insumo", [String(r.codigo_item), String(r.codigo_item).padStart(8, "0")]);
@@ -862,12 +879,12 @@ function ExplosaoSheet({ row, onClose, regime, uf, mesRef }: { row: Item | null;
           if (mesRef) query = query.eq("mes_ref", mesRef);
           else query = query.order("mes_ref", { ascending: false });
           const { data: prices } = await query.limit(1);
-          return [String(r.codigo_item), Number(prices?.[0]?.[col] ?? 0)] as const;
+          return [String(r.cotacao_id || r.codigo_item), Number(prices?.[0]?.[col] ?? 0)] as const;
         }
         const { data } = await supabase.rpc("calcular_custo_composicao", {
           p_fonte: fonteItem, p_codigo: String(r.codigo_item), p_uf: uf?.trim() || "PB", p_mes_ref: mesRef ?? "", p_regime: regime,
         });
-        return [String(r.codigo_item), Number(data) || 0] as const;
+        return [String(r.cotacao_id || r.codigo_item), Number(data) || 0] as const;
       }));
       setPrecos(Object.fromEntries(entries));
       const { data: officialPrice } = await supabase.rpc("calcular_custo_composicao", {
@@ -883,7 +900,7 @@ function ExplosaoSheet({ row, onClose, regime, uf, mesRef }: { row: Item | null;
       setLoading(false);
     })();
   }, [row, regime, uf, mesRef]);
-  const priceOf = (r: any) => Number(precos[r.codigo_item ?? ""] ?? 0);
+  const priceOf = (r: any) => Number(precos[r.cotacao_id || r.codigo_item || ""] ?? 0);
   const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
   const subtotalOf = (r: any) => round2(Number(r.coeficiente) * priceOf(r));
   const total = composicaoTotal ?? rows.reduce((s, r) => s + subtotalOf(r), 0);
@@ -899,13 +916,13 @@ function ExplosaoSheet({ row, onClose, regime, uf, mesRef }: { row: Item | null;
         <div className="mt-4 overflow-x-auto rounded border">
           <table className="budget-table">
             <thead><tr>
-              <th>Tipo</th><th>Código</th><th>Descrição</th><th>Un.</th>
+              <th>Fonte</th><th>Tipo</th><th>Código</th><th>Descrição</th><th>Un.</th>
               <th className="num">Coef.</th><th className="num">Preço Unit.</th><th className="num">Subtotal</th>
             </tr></thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id}>
-                  <td>{r.tipo_item ?? "—"}</td>
+                  <td>{r.fonte_item ?? "—"}</td><td>{r.tipo_item ?? "—"}</td>
                   <td>{r.codigo_item ?? "—"}</td>
                   <td>{r.descricao}</td>
                   <td>{r.unidade ?? "—"}</td>
@@ -915,7 +932,7 @@ function ExplosaoSheet({ row, onClose, regime, uf, mesRef }: { row: Item | null;
                 </tr>
               ))}
               {!loading && rows.length === 0 && (
-                <tr><td colSpan={7} className="text-center text-muted-foreground py-6 text-xs italic">
+                <tr><td colSpan={8} className="text-center text-muted-foreground py-6 text-xs italic">
                   Nenhuma composição cadastrada para este código.
                 </td></tr>
               )}
@@ -923,7 +940,7 @@ function ExplosaoSheet({ row, onClose, regime, uf, mesRef }: { row: Item | null;
             {rows.length > 0 && (
               <tfoot>
                 <tr className="font-semibold bg-secondary/40">
-                  <td colSpan={6} className="text-right">Custo total da composição</td>
+                  <td colSpan={7} className="text-right">Custo total da composição</td>
                   <td className="num">{fmtBRL(total)}</td>
                 </tr>
               </tfoot>
