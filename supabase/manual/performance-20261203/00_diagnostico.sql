@@ -55,7 +55,7 @@ LEFT JOIN public.catalogo_composicoes c
       OR ltrim(c.codigo, '0') = ltrim(ci.codigo_item, '0'))
 WHERE upper(ci.tipo_item) = 'COMPOSICAO'
   AND ci.cotacao_id IS NULL
-  AND c.id IS NULL
+  AND c.codigo IS NULL
 LIMIT 100;
 
 -- 7) Ciclos já existentes entre composições próprias.
