@@ -146,34 +146,24 @@ function usePaged<T = any>(
           return;
         }
         const costMap = new Map<string, any>((batchCosts ?? []).map((row: any) => [`${row.fonte}|${row.codigo}`, row]));
-        let pricedOwnRows: any[];
-        try {
-          pricedOwnRows = (ownRows ?? []).map((r: any) => {
-            const cost = costMap.get(`${r.fonte}|${r.codigo}`);
-            if (!cost) throw new Error(`Não foi retornado custo para ${r.fonte}/${r.codigo}`);
-            if (cost.erro) throw new Error(`${r.fonte}/${r.codigo}: ${cost.erro}`);
-            return {
-              id: `${r.fonte}:${r.codigo}`,
-              codigo: r.codigo,
-              fonte: r.fonte,
-              uf: null,
-              mes_ref: null,
-              descricao: r.descricao,
-              unidade: r.unidade,
-              preco_desonerado: Number(cost.custo_desonerado ?? 0),
-              preco_nao_desonerado: Number(cost.custo_nao_desonerado ?? 0),
-              custo_desonerado: Number(cost.custo_desonerado ?? 0),
-              custo_nao_desonerado: Number(cost.custo_nao_desonerado ?? 0),
-            };
-          });
-        } catch (error: any) {
-          if (!cancelled) {
-            toast.error(`Erro ao calcular composição própria: ${error?.message ?? "função de cálculo indisponível"}`);
-            setRows([]);
-            setCount(0);
-          }
-          return;
-        }
+        const pricedOwnRows = (ownRows ?? []).map((r: any) => {
+          const cost = costMap.get(`${r.fonte}|${r.codigo}`);
+          const calculationError = cost?.erro || (!cost ? `Custo não retornado para ${r.fonte}/${r.codigo}` : null);
+          return {
+            id: `${r.fonte}:${r.codigo}`,
+            codigo: r.codigo,
+            fonte: r.fonte,
+            uf: null,
+            mes_ref: null,
+            descricao: r.descricao,
+            unidade: r.unidade,
+            preco_desonerado: calculationError ? null : Number(cost.custo_desonerado ?? 0),
+            preco_nao_desonerado: calculationError ? null : Number(cost.custo_nao_desonerado ?? 0),
+            custo_desonerado: calculationError ? null : Number(cost.custo_desonerado ?? 0),
+            custo_nao_desonerado: calculationError ? null : Number(cost.custo_nao_desonerado ?? 0),
+            calculationError,
+          };
+        });
         if (!cancelled) {
           setRows(pricedOwnRows as any);
           setCount(ownCount ?? 0);
@@ -292,6 +282,7 @@ function CompList({ uf, mes, fonte, reloadKey, onReload }: { uf: string; mes: st
     "id,codigo,descricao,unidade,custo_desonerado,custo_nao_desonerado,uf,mes_ref,fonte",
     { uf, mes, fonte, q, page, reloadKey },
   );
+  const ownErrors = rows.filter((r: any) => r.calculationError).length;
   useEffect(() => {
     if (mes) return;
     const fontes = Array.from(new Set(rows.map((r: any) => r.fonte))).filter(f => !isPropriaFonte(f));
@@ -344,6 +335,7 @@ function CompList({ uf, mes, fonte, reloadKey, onReload }: { uf: string; mes: st
         <Button onClick={()=>setOpenNew(true)}><Plus className="mr-2 size-4" />Nova composição</Button>
       </div>
       <div className="overflow-x-auto rounded border">
+        {ownErrors > 0 && <div className="m-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{ownErrors} composição(ões) sem preço ou com erro de cálculo. As demais permanecem disponíveis; revise as linhas marcadas antes de usar os valores.</div>}
         <table className="budget-table">
           <thead><tr>
             <th>Fonte</th><th>UF</th><th>Mês</th><th>Código</th><th>Descrição</th><th>Unid.</th>
@@ -362,8 +354,8 @@ function CompList({ uf, mes, fonte, reloadKey, onReload }: { uf: string; mes: st
                   </button>
                 </td>
                 <td>{r.descricao}</td><td>{r.unidade}</td>
-                <td className="num">{fmtBRL(d)}</td>
-                <td className="num">{fmtBRL(n)}</td>
+                <td className={`num ${r.calculationError ? "text-destructive" : ""}`}>{r.calculationError ? "—" : fmtBRL(d)}</td>
+                <td className={`num ${r.calculationError ? "text-destructive" : ""}`}>{r.calculationError ? "—" : fmtBRL(n)}</td>
                 <td className="text-right">
                   {isPropriaFonte(r.fonte) && (
                     <div className="flex justify-end gap-2">
@@ -497,8 +489,9 @@ function CpuSheet({ row, uf, mes, onClose }: { row: any | null; uf: string; mes:
   const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
   const subtotalDeson = (r: any) => round2(Number(r.coeficiente) * Number(r.preco_desonerado || 0));
   const subtotalNaoDeson = (r: any) => round2(Number(r.coeficiente) * Number(r.preco_nao_desonerado || 0));
-  const totalDeson = round2(rows.reduce((acc, r) => acc + subtotalDeson(r), 0));
-  const totalNaoDeson = round2(rows.reduce((acc, r) => acc + subtotalNaoDeson(r), 0));
+  const erroCount = rows.filter((r: any) => r.erro || r.preco_desonerado == null || r.preco_nao_desonerado == null).length;
+  const totalDeson = round2(rows.filter((r: any) => !r.erro && r.preco_desonerado != null).reduce((acc, r) => acc + subtotalDeson(r), 0));
+  const totalNaoDeson = round2(rows.filter((r: any) => !r.erro && r.preco_nao_desonerado != null).reduce((acc, r) => acc + subtotalNaoDeson(r), 0));
 
   return (
     <Sheet open={!!row} onOpenChange={(o)=>{ if (!o) onClose(); }}>
@@ -509,6 +502,7 @@ function CpuSheet({ row, uf, mes, onClose }: { row: any | null; uf: string; mes:
             {row ? <>{row.fonte} · {row.codigo} — {row.descricao}</> : null}
           </SheetDescription>
         </SheetHeader>
+        {erroCount > 0 && <div className="mt-4 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{erroCount} item(ns) sem preço ou com erro. Os totais abaixo são parciais e não devem ser tratados como custo definitivo.</div>}
         <div className="mt-4 overflow-x-auto rounded border">
           <table className="budget-table">
             <thead><tr>
@@ -525,9 +519,9 @@ function CpuSheet({ row, uf, mes, onClose }: { row: any | null; uf: string; mes:
                   <td>{r.unidade ?? "—"}</td>
                   <td className="num">{Number(r.coeficiente).toLocaleString("pt-BR",{minimumFractionDigits:4,maximumFractionDigits:6})}</td>
                   <td className="num">{r.erro ? "—" : fmtBRL(r.preco_desonerado)}</td>
-                  <td className="num">{fmtBRL(subtotalDeson(r))}</td>
+                  <td className="num">{r.erro || r.preco_desonerado == null ? "—" : fmtBRL(subtotalDeson(r))}</td>
                   <td className="num">{r.erro ? "—" : fmtBRL(r.preco_nao_desonerado)}</td>
-                  <td className="num">{fmtBRL(subtotalNaoDeson(r))}</td>
+                  <td className="num">{r.erro || r.preco_nao_desonerado == null ? "—" : fmtBRL(subtotalNaoDeson(r))}</td>
                 </tr>
               ))}
               {!loading && rows.length === 0 && (
@@ -539,7 +533,7 @@ function CpuSheet({ row, uf, mes, onClose }: { row: any | null; uf: string; mes:
             {rows.length > 0 && (
               <tfoot>
                 <tr className="font-semibold bg-muted/50">
-                  <td colSpan={7} className="text-right">Total</td>
+                  <td colSpan={7} className="text-right">{erroCount > 0 ? "Total parcial" : "Total"}</td>
                   <td className="num">{fmtBRL(totalDeson)}</td>
                   <td></td>
                   <td className="num">{fmtBRL(totalNaoDeson)}</td>

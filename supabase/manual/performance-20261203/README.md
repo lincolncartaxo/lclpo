@@ -13,15 +13,16 @@ Estes arquivos **não devem ser executados em conjunto** e não são uma migrati
 7. Só depois execute `02_trigger_anti_ciclo.sql`.
 8. Teste criação, edição, composição filha, cotação e tentativas de ciclo.
 9. Execute `04_rpc_cpu_composicao.sql`.
-10. Teste a CPU de uma composição própria antes do push que altera o frontend.
+10. Teste a CPU de uma composição própria dentro do LclPlan autenticado.
+11. Só depois publique o frontend que consome as duas RPCs em lote.
 
 ## Importante
 
-- Não executar os quatro arquivos de uma vez.
+- Não executar os cinco arquivos de uma vez.
 - Não aplicar `02_trigger_anti_ciclo.sql` se o diagnóstico retornar ciclos existentes.
-- A RPC em lote reduz chamadas do frontend, mas ainda usa o cálculo recursivo atual; ela é uma etapa intermediária.
-- O frontend ainda não foi alterado para consumir a RPC. Isso será feito em um push separado após a validação do banco.
-- A RPC `04_rpc_cpu_composicao.sql` também só será consumida pelo frontend após teste manual no banco.
+- As RPCs em lote reduzem chamadas do frontend, mas ainda usam o cálculo recursivo atual; são uma etapa intermediária.
+- O frontend já consome `calcular_custos_composicoes_lote` na listagem de composições próprias e `obter_cpu_composicao_lote` na CPU. Portanto, não publique o frontend em um ambiente onde `03_rpc_lote_composicoes.sql` e `04_rpc_cpu_composicao.sql` ainda não tenham sido aplicados.
+- A validação da cotação deve ocorrer dentro do LclPlan autenticado como membro da organização; o SQL Editor não possui `auth.uid()`.
 - Os arquivos `pnpm-lock.yaml` e `pnpm-workspace.yaml` não fazem parte desta alteração.
 
 ## Reversão
