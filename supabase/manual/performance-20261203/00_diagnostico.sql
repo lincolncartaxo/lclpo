@@ -55,6 +55,8 @@ LEFT JOIN public.catalogo_composicoes c
       OR ltrim(c.codigo, '0') = ltrim(ci.codigo_item, '0'))
 WHERE upper(ci.tipo_item) = 'COMPOSICAO'
   AND ci.cotacao_id IS NULL
+  AND translate(upper(btrim(ci.fonte)), 'Ó', 'O') = 'PROPRIA'
+  AND NULLIF(btrim(ci.fonte_item), '') IS NOT NULL
   AND c.codigo IS NULL
 LIMIT 100;
 
