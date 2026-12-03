@@ -3252,7 +3252,7 @@ function CurvaABCTab({ orcId, items, bdiPct }: any) {
                 points={chartItems.map((i: any, idx: number) => `${((idx + 0.5) / chartItems.length) * 100},${100 - i.acumulado}`).join(" ")}
                 fill="none"
                 stroke="#2563eb"
-                strokeWidth="0.5"
+                strokeWidth="2"
                 vectorEffect="non-scaling-stroke"
               />
               {chartItems.map((i: any, idx: number) => (
@@ -3260,10 +3260,10 @@ function CurvaABCTab({ orcId, items, bdiPct }: any) {
                   key={`abc-point-${i.id}`}
                   cx={((idx + 0.5) / chartItems.length) * 100}
                   cy={100 - i.acumulado}
-                  r="0.35"
+                  r="0.28"
                   fill="#2563eb"
                   stroke="white"
-                  strokeWidth="0.25"
+                  strokeWidth="2"
                   vectorEffect="non-scaling-stroke"
                 />
               ))}
