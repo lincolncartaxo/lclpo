@@ -3253,7 +3253,7 @@ function CurvaABCTab({ orcId, items, bdiPct }: any) {
                 points={chartItems.map((i: any, idx: number) => `${((idx + 0.5) / chartItems.length) * 100},${100 - i.acumulado}`).join(" ")}
                 fill="none"
                 stroke="#2563eb"
-                strokeWidth="0.25"
+                strokeWidth="0.5"
                 vectorEffect="non-scaling-stroke"
               />
               {chartItems.map((i: any, idx: number) => (
