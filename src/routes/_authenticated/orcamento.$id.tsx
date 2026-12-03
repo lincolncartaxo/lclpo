@@ -1986,7 +1986,7 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
       list.forEach((i: any, index: number) => {
         const peso = (i.total / totalOrcamento) * 100;
         acumulado += peso;
-        const grupo = index === 0 ? "A" : (acumulado - peso <= 80 ? "A" : acumulado <= 95 ? "B" : "C");
+        const grupo = acumulado <= 80 ? "A" : acumulado <= 95 ? "B" : "C";
         rows.push([index + 1, grupo, i.fonte ?? "", i.codigo ?? "", i.descricao, i.unidade ?? "", Number(i.quantidade), Number(i.preco_unitario), Number(i.precoCBdi), Number(i.total), Number(peso.toFixed(2)), Number(acumulado.toFixed(2))]);
       });
       
@@ -3119,9 +3119,8 @@ function MemoriaItemRow({ item, onItemUpdated }: { item: Item; onItemUpdated: (i
 type AbcGroup = "A" | "B" | "C";
 
 const abcGroupFor = (index: number, rows: any[]): AbcGroup => {
-  const acumuladoAnterior = index === 0 ? 0 : Number(rows[index - 1]?.acumulado ?? 0);
   const acumuladoAtual = Number(rows[index]?.acumulado ?? 0);
-  if (acumuladoAnterior < 80) return "A";
+  if (acumuladoAtual <= 80) return "A";
   if (acumuladoAtual <= 95) return "B";
   return "C";
 };
