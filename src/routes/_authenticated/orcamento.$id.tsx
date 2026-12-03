@@ -1957,7 +1957,10 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
     }
     
     if (sel.abc) {
-      const rows: (string|number)[][] = [["Item","Fonte","Código","Descrição","Un.","Qtd","Preço Unit S/BDI","Preço Unit C/BDI","Total","Peso %","Peso Acum %"]];
+      const rows: (string|number)[][] = [["Item","Grupo","Fonte","Código","Descrição","Un.","Qtd","Preço Unit S/BDI","Preço Unit C/BDI","Total","Peso %","Peso Acum %"]];
+      rows.push(["LEGENDA", "A", "", "", "Prioridade alta — itens que acumulam até 80% do valor", "", "", "", "", "", "", ""]);
+      rows.push(["", "B", "", "", "Prioridade média — itens entre 80% e 95% do acumulado", "", "", "", "", "", "", ""]);
+      rows.push(["", "C", "", "", "Prioridade baixa — itens acima de 95% do acumulado", "", "", "", "", "", "", ""]);
       
       const map = new Map<string, any>();
       items.filter((i: any) => i.quantidade > 0 && i.preco_unitario > 0).forEach((i: any) => {
@@ -1983,10 +1986,11 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
       list.forEach((i: any, index: number) => {
         const peso = (i.total / totalOrcamento) * 100;
         acumulado += peso;
-        rows.push([index + 1, i.fonte ?? "", i.codigo ?? "", i.descricao, i.unidade ?? "", Number(i.quantidade), Number(i.preco_unitario), Number(i.precoCBdi), Number(i.total), Number(peso.toFixed(2)), Number(acumulado.toFixed(2))]);
+        const grupo = index === 0 ? "A" : (acumulado - peso <= 80 ? "A" : acumulado <= 95 ? "B" : "C");
+        rows.push([index + 1, grupo, i.fonte ?? "", i.codigo ?? "", i.descricao, i.unidade ?? "", Number(i.quantidade), Number(i.preco_unitario), Number(i.precoCBdi), Number(i.total), Number(peso.toFixed(2)), Number(acumulado.toFixed(2))]);
       });
       
-      rows.push(["", "", "", "TOTAL GERAL CURVA ABC", "", "", "", "", totalOrcamento, 100, ""]);
+      rows.push(["", "", "", "", "TOTAL GERAL CURVA ABC", "", "", "", "", totalOrcamento, 100, ""]);
       out.push({ key: "abc", title: "Curva ABC", rows });
     }
 
@@ -2163,6 +2167,7 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
         const isTotal = isCronogramaTotal || first === "SUBTOTAL" || first.includes("BDI (") || first === "TOTAL GERAL" || first === "TOTAL PERÍODO" || first === "TOTAL ACUMULADO" || second === "TOTAL PERÍODO" || second === "TOTAL ACUMULADO";
         const isCompositionItem = s.key === "composicao" && first.startsWith("COMPOSIÇÃO (");
         const isEncargoGroup = s.key === "encargos" && ["A", "B", "C", "D"].includes(first);
+        const abcGroup = s.key === "abc" && (["A", "B", "C"] as string[]).includes(second) ? second as AbcGroup : null;
         const stageLabel = isStage
           ? [first, s.key === "planilha" ? fourth : s.key === "memoria" ? second : ""].filter(Boolean).join(" ")
           : first;
@@ -2184,6 +2189,12 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
           if (isCronogramaTotal) {
             style.fill = { fgColor: { rgb: totalFill } };
             style.font = { bold: true, italic: false, color: { rgb: blue } };
+          }
+          if (abcGroup) {
+            const abcStyle = ABC_GROUP_STYLES[abcGroup];
+            style.fill = { fgColor: { rgb: abcStyle.fill } };
+            style.font = { bold: true, color: { rgb: abcStyle.text } };
+            if (c === 1) style.alignment = { ...style.alignment, horizontal: "center" };
           }
           if (typeof value === "number") {
             style.numFmt = /%/.test(header) ? "0.00" : /(PREÇO|CUSTO|TOTAL|INVESTIMENTO|REPASSE|CONTRAPARTIDA|BDI)/.test(header) ? 'R$ #,##0.00' : "#,##0.0000";
@@ -2360,6 +2371,7 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
             const fourthCol = String(data.row.raw[3] || '').trim();
             const isCompositionItem = s.key === 'composicao' && firstCol.startsWith('COMPOSIÇÃO (');
             const isEncargoGroup = s.key === 'encargos' && ['A', 'B', 'C', 'D'].includes(firstCol);
+            const abcGroup = s.key === 'abc' && ['A', 'B', 'C'].includes(secondCol) ? secondCol as AbcGroup : null;
             const isBdiColumnHeader = s.key === 'bdi' && ['DISCRIMINAÇÃO DOS CUSTOS INDIRETOS (CI)', 'TIPO DE IMPOSTO'].includes(firstCol);
             const isSubitemMemoria = firstCol === '' && secondCol !== '' && thirdCol !== ''
               && !(s.key === 'cronograma' && (secondCol === "TOTAL PERÍODO" || secondCol === "TOTAL ACUMULADO"));
@@ -2412,6 +2424,13 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
             } 
             else if (s.key !== 'bdi' && firstCol !== '' && secondCol !== '') {
               data.cell.styles.fontStyle = 'bold';
+            }
+            if (abcGroup) {
+              const abcStyle = ABC_GROUP_STYLES[abcGroup];
+              data.cell.styles.fillColor = hexToRgb(abcStyle.fill);
+              data.cell.styles.textColor = hexToRgb(abcStyle.text);
+              data.cell.styles.fontStyle = 'bold';
+              if (data.column.index === 1) data.cell.styles.halign = 'center';
             }
           }
         }
@@ -3097,6 +3116,28 @@ function MemoriaItemRow({ item, onItemUpdated }: { item: Item; onItemUpdated: (i
 
 
 /* ---------- CURVA ABC ---------- */
+type AbcGroup = "A" | "B" | "C";
+
+const abcGroupFor = (index: number, rows: any[]): AbcGroup => {
+  const acumuladoAnterior = index === 0 ? 0 : Number(rows[index - 1]?.acumulado ?? 0);
+  const acumuladoAtual = Number(rows[index]?.acumulado ?? 0);
+  if (acumuladoAnterior < 80) return "A";
+  if (acumuladoAtual <= 95) return "B";
+  return "C";
+};
+
+const ABC_GROUP_STYLES: Record<AbcGroup, { label: string; description: string; row: string; badge: string; fill: string; text: string }> = {
+  A: { label: "A", description: "Prioridade alta · até 80% do acumulado", row: "bg-red-50/80 hover:bg-red-100/80", badge: "border-red-300 bg-red-100 text-red-800", fill: "FCE4D6", text: "9C0006" },
+  B: { label: "B", description: "Prioridade média · de 80% a 95%", row: "bg-amber-50/80 hover:bg-amber-100/80", badge: "border-amber-300 bg-amber-100 text-amber-800", fill: "FFF2CC", text: "9C6500" },
+  C: { label: "C", description: "Prioridade baixa · acima de 95%", row: "bg-emerald-50/80 hover:bg-emerald-100/80", badge: "border-emerald-300 bg-emerald-100 text-emerald-800", fill: "E2F0D9", text: "006100" },
+};
+
+const hexToRgb = (hex: string): [number, number, number] => [
+  parseInt(hex.slice(0, 2), 16),
+  parseInt(hex.slice(2, 4), 16),
+  parseInt(hex.slice(4, 6), 16),
+];
+
 function CurvaABCTab({ orcId, items, bdiPct }: any) {
   const bdiMult = 1 + bdiPct;
 
@@ -3206,41 +3247,53 @@ function CurvaABCTab({ orcId, items, bdiPct }: any) {
 
           {/* Uma única camada sobre todas as barras evita que um contêiner de barra
               cubra o segmento da linha iniciado no item anterior. */}
-          <svg
-            className="absolute left-2 right-2 top-10 bottom-6 w-auto h-auto overflow-visible pointer-events-none z-20"
-            viewBox="0 0 100 100"
-            preserveAspectRatio="none"
-            aria-hidden="true"
-          >
-            <polyline
-              points={chartItems.map((i: any, idx: number) => `${((idx + 0.5) / chartItems.length) * 100},${100 - i.acumulado}`).join(" ")}
-              fill="none"
-              stroke="#2563eb"
-              strokeWidth="0.25"
-              vectorEffect="non-scaling-stroke"
-            />
-            {chartItems.map((i: any, idx: number) => (
-              <circle
-                key={`abc-point-${i.id}`}
-                cx={((idx + 0.5) / chartItems.length) * 100}
-                cy={100 - i.acumulado}
-                r="0.35"
-                fill="#2563eb"
-                stroke="white"
+          <div className="pointer-events-none absolute left-2 right-2 top-10 bottom-6 z-20">
+            <svg className="block h-full w-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <polyline
+                points={chartItems.map((i: any, idx: number) => `${((idx + 0.5) / chartItems.length) * 100},${100 - i.acumulado}`).join(" ")}
+                fill="none"
+                stroke="#2563eb"
                 strokeWidth="0.25"
                 vectorEffect="non-scaling-stroke"
               />
-            ))}
-          </svg>
+              {chartItems.map((i: any, idx: number) => (
+                <circle
+                  key={`abc-point-${i.id}`}
+                  cx={((idx + 0.5) / chartItems.length) * 100}
+                  cy={100 - i.acumulado}
+                  r="0.35"
+                  fill="#2563eb"
+                  stroke="white"
+                  strokeWidth="0.25"
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
+            </svg>
+          </div>
         </div>
       </div>
 
       <div className="rounded-lg border bg-card overflow-hidden">
+        <div className="border-b bg-slate-50 px-4 py-3">
+          <div className="mb-2 text-sm font-semibold text-slate-800">Legenda da Curva ABC</div>
+          <div className="grid gap-2 text-xs sm:grid-cols-3">
+            {(Object.keys(ABC_GROUP_STYLES) as AbcGroup[]).map(group => {
+              const style = ABC_GROUP_STYLES[group];
+              return (
+                <div key={group} className={`flex items-center gap-2 rounded-md border px-3 py-2 ${style.badge}`}>
+                  <span className="flex size-6 items-center justify-center rounded-full border-2 border-current font-bold">{style.label}</span>
+                  <span>{style.description}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
         <div className="overflow-x-auto">
           <table className="budget-table min-w-[1000px]">
             <thead className="bg-muted text-muted-foreground text-xs uppercase">
               <tr>
                 <th className="w-12 text-center">Item</th>
+                <th className="w-20 text-center">Grupo</th>
                 <th>Código</th>
                 <th className="min-w-[300px]">Descrição</th>
                 <th className="text-center">Und</th>
@@ -3254,15 +3307,13 @@ function CurvaABCTab({ orcId, items, bdiPct }: any) {
             </thead>
             <tbody>
               {abcItems.map((i: any, index: number) => {
-                // A inclui o item que ultrapassa 80%; B segue até 95%; o restante é C.
-                const acumuladoAnterior = index === 0 ? 0 : abcItems[index - 1].acumulado;
-                const isA = acumuladoAnterior < 80;
-                const isB = !isA && i.acumulado <= 95;
-                const rowClass = isA ? "" : isB ? "text-slate-600" : "text-slate-400";
+                const grupo = abcGroupFor(index, abcItems);
+                const groupStyle = ABC_GROUP_STYLES[grupo];
                 
                 return (
-                  <tr key={i.id} className={`hover:bg-muted/30 ${rowClass}`}>
+                  <tr key={i.id} className={`border-l-4 ${grupo === "A" ? "border-red-400" : grupo === "B" ? "border-amber-400" : "border-emerald-400"} ${groupStyle.row}`}>
                     <td className="text-center font-medium">{i.position}</td>
+                    <td className="text-center"><span className={`inline-flex min-w-8 items-center justify-center rounded-full border px-2 py-1 text-xs font-bold ${groupStyle.badge}`}>{grupo}</span></td>
                     <td className="font-mono text-xs">{i.fonte} - {i.codigo}</td>
                     <td className="text-xs">{i.descricao}</td>
                     <td className="text-center">{i.unidade}</td>
@@ -3276,7 +3327,7 @@ function CurvaABCTab({ orcId, items, bdiPct }: any) {
                 );
               })}
               <tr className="bg-primary/10 font-bold text-sm">
-                <td colSpan={7} className="text-right py-3 pr-4">TOTAL GERAL CURVA ABC</td>
+                <td colSpan={8} className="text-right py-3 pr-4">TOTAL GERAL CURVA ABC</td>
                 <td className="num text-primary">{fmtBRL(totalGeral)}</td>
                 <td className="num text-primary">100%</td>
                 <td></td>
