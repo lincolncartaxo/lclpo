@@ -3185,21 +3185,13 @@ function CurvaABCTab({ orcId, items, bdiPct }: any) {
             <span>0%</span>
           </div>
 
-          {chartItems.map((i: any, idx: number) => {
+          {chartItems.map((i: any) => {
             const hPct = (i.total / maxVal) * 100;
-            const lineY = 100 - i.acumulado;
             return (
               <div key={i.id} className="relative flex-1 flex flex-col justify-end group h-full z-0">
                 <div className="relative z-0 bg-slate-300 hover:bg-slate-400 transition-colors w-full rounded-t-sm" style={{ height: `${Math.max(0, Math.min(100, hPct))}%`, minHeight: '1px' }}></div>
                 <div className="absolute -bottom-5 w-full text-center text-[10px] text-muted-foreground truncate" title={`Item ${i.position}`}>{i.position}</div>
-                {/* Linha de acumulado (aproximação visual) */}
-                <div className="absolute w-2 h-2 rounded-full bg-blue-600 left-1/2 -translate-x-1/2 z-30 shadow-[0_0_0_2px_white]" style={{ top: `${lineY}%` }}></div>
-                {idx < chartItems.length - 1 && (
-                  <svg className="absolute w-[calc(100%+8px)] h-full overflow-visible left-1/2 top-0 pointer-events-none z-20">
-                    <line x1="0" y1={`${lineY}%`} x2="100%" y2={`${100 - chartItems[idx+1].acumulado}%`} stroke="#2563eb" strokeWidth="2" />
-                  </svg>
-                )}
-                
+
                 {/* Tooltip */}
                 <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:block w-48 bg-slate-800 text-white text-xs p-2 rounded shadow-xl z-50 pointer-events-none">
                   <div className="font-bold mb-1">Item {i.position}</div>
@@ -3211,6 +3203,35 @@ function CurvaABCTab({ orcId, items, bdiPct }: any) {
               </div>
             );
           })}
+
+          {/* Uma única camada sobre todas as barras evita que um contêiner de barra
+              cubra o segmento da linha iniciado no item anterior. */}
+          <svg
+            className="absolute left-2 right-2 top-10 bottom-6 w-auto h-auto overflow-visible pointer-events-none z-20"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <polyline
+              points={chartItems.map((i: any, idx: number) => `${((idx + 0.5) / chartItems.length) * 100},${100 - i.acumulado}`).join(" ")}
+              fill="none"
+              stroke="#2563eb"
+              strokeWidth="0.25"
+              vectorEffect="non-scaling-stroke"
+            />
+            {chartItems.map((i: any, idx: number) => (
+              <circle
+                key={`abc-point-${i.id}`}
+                cx={((idx + 0.5) / chartItems.length) * 100}
+                cy={100 - i.acumulado}
+                r="0.35"
+                fill="#2563eb"
+                stroke="white"
+                strokeWidth="0.25"
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+          </svg>
         </div>
       </div>
 
