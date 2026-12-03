@@ -691,17 +691,23 @@ function ItemPickerDialog({
             });
           }
         } else {
-          await Promise.all(semPreco.filter((row: any) => row.fonte === PROPRIA).map(async (row: any) => {
-            const args = { p_fonte: PROPRIA, p_codigo: String(row.codigo), p_uf: uf || "PB", p_mes_ref: mes_ref || "" };
-            const [{ data: deson }, { data: naoDeson }] = await Promise.all([
-              (supabase as any).rpc("calcular_custo_composicao", { ...args, p_regime: "desonerado" }),
-              (supabase as any).rpc("calcular_custo_composicao", { ...args, p_regime: "nao_desonerado" }),
-            ]);
-            resultMap.set(`${row.fonte}|${row.codigo}`, {
-              tipo, fonte: row.fonte, codigo: String(row.codigo), descricao: row.descricao, unidade: row.unidade,
-              preco_desonerado: Number(deson) || 0, preco_nao_desonerado: Number(naoDeson) || 0,
+          const proprios = semPreco.filter((row: any) => row.fonte === PROPRIA);
+          if (proprios.length) {
+            const { data: batchCosts } = await (supabase as any).rpc("calcular_custos_composicoes_lote", {
+              p_itens: proprios.map((row: any) => ({ fonte: row.fonte, codigo: String(row.codigo) })),
+              p_uf: uf === "__all" ? "PB" : uf,
+              p_mes_ref: toMesRef(mes_ref || ""),
             });
-          }));
+            const costMap = new Map<string, any>((batchCosts ?? []).map((cost: any) => [`${cost.fonte}|${cost.codigo}`, cost]));
+            proprios.forEach((row: any) => {
+              const cost = costMap.get(`${row.fonte}|${row.codigo}`);
+              resultMap.set(`${row.fonte}|${row.codigo}`, {
+                tipo, fonte: row.fonte, codigo: String(row.codigo), descricao: row.descricao, unidade: row.unidade,
+                preco_desonerado: Number(cost?.custo_desonerado) || 0,
+                preco_nao_desonerado: Number(cost?.custo_nao_desonerado) || 0,
+              });
+            });
+          }
           if (cancelled) return;
         }
       }
