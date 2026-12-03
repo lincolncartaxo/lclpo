@@ -3255,19 +3255,15 @@ function CurvaABCTab({ orcId, items, bdiPct }: any) {
                 strokeWidth="2"
                 vectorEffect="non-scaling-stroke"
               />
-              {chartItems.map((i: any, idx: number) => (
-                <circle
-                  key={`abc-point-${i.id}`}
-                  cx={((idx + 0.5) / chartItems.length) * 100}
-                  cy={100 - i.acumulado}
-                  r="0.28"
-                  fill="#2563eb"
-                  stroke="white"
-                  strokeWidth="2"
-                  vectorEffect="non-scaling-stroke"
-                />
-              ))}
             </svg>
+            {chartItems.map((i: any, idx: number) => (
+              <span
+                key={`abc-point-${i.id}`}
+                className="absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-blue-600 shadow-[0_0_0_2px_white]"
+                style={{ left: `${((idx + 0.5) / chartItems.length) * 100}%`, top: `${100 - i.acumulado}%` }}
+                aria-hidden="true"
+              />
+            ))}
           </div>
         </div>
       </div>
