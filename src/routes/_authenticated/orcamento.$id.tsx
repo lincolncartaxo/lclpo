@@ -1134,7 +1134,7 @@ function AddItemDialog({ orcId, open, setOpen, onAdded, nextOrdem, regime, uf, r
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {!editingItem && <DialogTrigger asChild><Button><Plus className="mr-2 size-4"/>Adicionar item</Button></DialogTrigger>}
-      <DialogContent className="max-w-3xl">
+      <DialogContent className="max-w-5xl">
         <DialogHeader><DialogTitle>{editingItem ? "Editar ou substituir item" : "Adicionar item"}</DialogTitle></DialogHeader>
         <p className="text-xs text-muted-foreground -mt-2">O item é agrupado automaticamente na etapa cujo prefixo corresponde (ex.: item “1.1” entra na etapa “1 - …”). Preços filtrados por: <strong>{regime === "desonerado" ? "Desonerado" : "Não Desonerado"}</strong> · UF <strong>{ufUse}</strong> · Base <strong>{refPrecos ? fmtRef(refPrecos) : "mais recente"}</strong>.</p>
         <div className="grid grid-cols-2 gap-3">
@@ -1175,7 +1175,7 @@ function AddItemDialog({ orcId, open, setOpen, onAdded, nextOrdem, regime, uf, r
               <div className="relative flex-1"><Search className="absolute left-2 top-2.5 size-4 text-muted-foreground"/><Input className="pl-8" placeholder={fonte === "COTAÇÃO" ? "Buscar cotação por descrição…" : `Buscar ${tipoBase === "COMPOSICAO" ? "composição" : "insumo"} por código ou descrição…`} value={q} onChange={(e)=>setQ(e.target.value)} /></div>
             </div>
             <div className="mt-3 max-h-80 overflow-auto rounded border">
-              <table className="budget-table">
+              <table className="budget-table min-w-[760px]">
                 <thead><tr><th>Tipo</th><th>Fonte</th><th>Cód.</th><th>Descrição</th><th>Un.</th><th className="num">Preço</th><th></th></tr></thead>
                 <tbody>{results.map((r,i)=>{ const pk = r.tipo_item === "COTACAO" ? `${r.fonte}|${r.cotacao_id}` : `${r.fonte}|${r.codigo}`; const pv = prices[pk]; return (<tr key={r.tipo_item === "COTACAO" ? r.cotacao_id : `${r.fonte}|${r.codigo}|${i}`}><td>{r.tipo_item === "COMPOSICAO" ? "Composição" : r.tipo_item === "COTACAO" ? "Cotação" : "Insumo"}</td><td>{r.fonte}</td><td>{r.codigo}</td><td>{r.descricao}</td><td>{r.unidade}</td><td className="num">{pv===undefined ? "…" : fmtBRL(pv)}</td><td><Button size="sm" variant="secondary" onClick={()=>addFromBase(r)}>{editingItem ? "Substituir" : "Adicionar"}</Button></td></tr>);})}</tbody>
               </table>

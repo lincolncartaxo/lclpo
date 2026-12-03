@@ -53,7 +53,7 @@ export function ShareDialog({ target, onClose }: { target: Target | null; onClos
 
   return (
     <Dialog open={!!target} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle>Compartilhar com outra empresa</DialogTitle>
           <DialogDescription>{target?.label}. Sua empresa continua dona e pode remover o acesso a qualquer momento.</DialogDescription>

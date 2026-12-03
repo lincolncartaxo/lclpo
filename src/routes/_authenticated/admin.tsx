@@ -623,7 +623,7 @@ function ItensDaComposicaoModal({ comp, onClose }: { comp: any, onClose: () => v
 
   return (
     <Dialog open={true} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-3xl">
+      <DialogContent className="max-w-5xl">
         <DialogHeader><DialogTitle>Itens da Composição: {comp.codigo}</DialogTitle></DialogHeader>
         <div className="space-y-4">
           <p className="text-sm font-medium">{comp.descricao}</p>

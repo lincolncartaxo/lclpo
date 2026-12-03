@@ -719,7 +719,7 @@ function ItemPickerDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-w-3xl">
+      <DialogContent className="max-w-5xl">
         <DialogHeader><DialogTitle>Selecionar item do banco</DialogTitle></DialogHeader>
         <div className="flex gap-2 items-end mb-2">
           <div className="grid gap-1">
@@ -749,7 +749,7 @@ function ItemPickerDialog({
           </div>
         </div>
         <p className="text-xs text-muted-foreground">Filtrando por UF: {uf || "—"} · Mês: {mes_ref || "—"}</p>
-        <div className="rounded border max-h-80 overflow-y-auto mt-2">
+        <div className="rounded border max-h-80 overflow-auto mt-2">
           <table className="budget-table">
             <thead><tr><th>Fonte</th><th>Código</th><th>Descrição</th><th>Un.</th><th className="num">Deson.</th><th className="num">Não Deson.</th><th style={{width:80}}></th></tr></thead>
             <tbody>
@@ -838,12 +838,12 @@ function EditarComposicaoDialog({ row, onClose, onSaved }: { row: any | null; on
     setPickerIndex(null);
   };
   return <Dialog open={!!row} onOpenChange={(open)=>{ if (!open) onClose(); }}>
-    <DialogContent className="max-w-4xl">
+    <DialogContent className="max-w-5xl">
       <DialogHeader><DialogTitle>Editar composição própria</DialogTitle></DialogHeader>
       {row && <p className="text-sm text-muted-foreground">{row.codigo} · {row.fonte}</p>}
       <div className="grid grid-cols-3 gap-3"><div className="col-span-2"><Label>Descrição</Label><Input value={descricao} onChange={e=>setDescricao(e.target.value)} /></div><div><Label>Unidade</Label><Input value={unidade} onChange={e=>setUnidade(e.target.value)} /></div></div>
       <div className="flex gap-2 justify-end"><Button type="button" size="sm" variant="secondary" onClick={()=>{setPickerIndex(null);setPickerOpen(true);}}><Plus className="size-3 mr-1"/>Adicionar do banco</Button><Button type="button" size="sm" variant="outline" onClick={addBlank}><Plus className="size-3 mr-1"/>Adicionar linha</Button></div>
-      <div className="rounded border max-h-72 overflow-auto"><table className="budget-table"><thead><tr><th>Fonte</th><th>Tipo</th><th>Código</th><th>Descrição</th><th>Un.</th><th>Coeficiente</th><th></th></tr></thead><tbody>{lines.map((l,i)=><tr key={`${l.codigo_item}-${i}`}>
+      <div className="rounded border max-h-72 overflow-auto"><table className="budget-table min-w-[760px]"><thead><tr><th>Fonte</th><th>Tipo</th><th>Código</th><th>Descrição</th><th>Un.</th><th>Coeficiente</th><th></th></tr></thead><tbody>{lines.map((l,i)=><tr key={`${l.codigo_item}-${i}`}>
         <td><Input className="h-8 w-28" value={l.fonte_item ?? ""} onChange={e=>setLines(prev=>prev.map((x,j)=>j===i?{...x,fonte_item:e.target.value}:x))}/></td>
         <td><Select value={String(l.tipo_item).toUpperCase()} onValueChange={v=>setLines(prev=>prev.map((x,j)=>j===i?{...x,tipo_item:v}:x))}><SelectTrigger className="h-8 w-32"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="INSUMO">INSUMO</SelectItem><SelectItem value="COMPOSICAO">COMPOSIÇÃO</SelectItem></SelectContent></Select></td>
         <td><div className="flex gap-1"><Input className="h-8 w-32" value={l.codigo_item ?? ""} onChange={e=>setLines(prev=>prev.map((x,j)=>j===i?{...x,codigo_item:e.target.value,descricao:"",unidade:""}:x))}/><Button type="button" variant="outline" size="icon" className="size-8" title="Pesquisar código no banco" onClick={()=>{setPickerIndex(i);setPickerOpen(true);}}><Search className="size-3"/></Button></div></td>
@@ -896,7 +896,7 @@ function NovaComposicaoDialog({ open, setOpen, onCreated }: { open: boolean; set
 
   return (
     <Dialog open={open} onOpenChange={(o)=>{ setOpen(o); if (!o) reset(); }}>
-      <DialogContent className="max-w-4xl">
+      <DialogContent className="max-w-5xl">
         <DialogHeader><DialogTitle>Nova composição (fonte PRÓPRIA)</DialogTitle></DialogHeader>
         <div className="grid grid-cols-3 gap-3">
           <div><Label>Código</Label><Input value={f.codigo} onChange={(e)=>setF({...f, codigo: e.target.value})} placeholder="Ex.: PROP-001" /></div>
