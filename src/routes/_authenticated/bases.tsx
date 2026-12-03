@@ -132,32 +132,52 @@ function usePaged<T = any>(
         }
         const effectiveUf = uf === '__all' ? 'PB' : uf;
         const effectiveMes = toMesRef(mes || '');
-        const pricedOwnRows = await Promise.all((ownRows ?? []).map(async (r: any) => {
-          const [{ data: desonerado, error: desoneradoError }, { data: naoDesonerado, error: naoDesoneradoError }] = await Promise.all([
-            supabase.rpc('calcular_custo_composicao', { p_fonte: r.fonte, p_codigo: r.codigo, p_uf: effectiveUf, p_mes_ref: effectiveMes, p_regime: 'desonerado' }),
-            supabase.rpc('calcular_custo_composicao', { p_fonte: r.fonte, p_codigo: r.codigo, p_uf: effectiveUf, p_mes_ref: effectiveMes, p_regime: 'nao_desonerado' }),
-          ]);
-          if (desoneradoError || naoDesoneradoError) throw (desoneradoError ?? naoDesoneradoError);
-          return {
-          id: `${r.fonte}:${r.codigo}`,
-          codigo: r.codigo,
-          fonte: r.fonte,
-          uf: null,
-          mes_ref: null,
-          descricao: r.descricao,
-          unidade: r.unidade,
-          custo_nao_desonerado: Number(naoDesonerado ?? 0),
-          preco_desonerado: Number(desonerado ?? 0),
-          preco_nao_desonerado: Number(naoDesonerado ?? 0),
-          custo_desonerado: Number(desonerado ?? 0),
-          };
-        })).catch((error: any) => {
-          if (!cancelled) toast.error(`Erro ao calcular composição própria: ${error?.message ?? "função de cálculo indisponível"}`);
-          return [];
+        const { data: batchCosts, error: batchError } = await (supabase as any).rpc('calcular_custos_composicoes_lote', {
+          p_itens: (ownRows ?? []).map((r: any) => ({ fonte: r.fonte, codigo: r.codigo })),
+          p_uf: effectiveUf,
+          p_mes_ref: effectiveMes,
         });
-        if (cancelled) return;
-        setRows(pricedOwnRows as any);
-        setCount(ownCount ?? 0);
+        if (batchError) {
+          if (!cancelled) {
+            toast.error(`Erro ao calcular composições próprias: ${batchError.message}`);
+            setRows([]);
+            setCount(0);
+          }
+          return;
+        }
+        const costMap = new Map<string, any>((batchCosts ?? []).map((row: any) => [`${row.fonte}|${row.codigo}`, row]));
+        let pricedOwnRows: any[];
+        try {
+          pricedOwnRows = (ownRows ?? []).map((r: any) => {
+            const cost = costMap.get(`${r.fonte}|${r.codigo}`);
+            if (!cost) throw new Error(`Não foi retornado custo para ${r.fonte}/${r.codigo}`);
+            if (cost.erro) throw new Error(`${r.fonte}/${r.codigo}: ${cost.erro}`);
+            return {
+              id: `${r.fonte}:${r.codigo}`,
+              codigo: r.codigo,
+              fonte: r.fonte,
+              uf: null,
+              mes_ref: null,
+              descricao: r.descricao,
+              unidade: r.unidade,
+              preco_desonerado: Number(cost.custo_desonerado ?? 0),
+              preco_nao_desonerado: Number(cost.custo_nao_desonerado ?? 0),
+              custo_desonerado: Number(cost.custo_desonerado ?? 0),
+              custo_nao_desonerado: Number(cost.custo_nao_desonerado ?? 0),
+            };
+          });
+        } catch (error: any) {
+          if (!cancelled) {
+            toast.error(`Erro ao calcular composição própria: ${error?.message ?? "função de cálculo indisponível"}`);
+            setRows([]);
+            setCount(0);
+          }
+          return;
+        }
+        if (!cancelled) {
+          setRows(pricedOwnRows as any);
+          setCount(ownCount ?? 0);
+        }
         return;
       }
 
@@ -254,16 +274,6 @@ function Pager({ page, setPage, count }: { page: number; setPage: (n: number) =>
 
 // Trunca em 2 casas (padrão SINAPI); arredonda antes para evitar erro de ponto flutuante.
 
-async function computeCompTotals(comp: { codigo: string; fonte: string; uf?: string | null; mes_ref?: string | null }, uf: string, mes: string) {
-  const args = { p_fonte: comp.fonte, p_codigo: comp.codigo, p_uf: uf === "__all" ? (comp.uf || "PB") : uf, p_mes_ref: toMesRef(mes || comp.mes_ref || "") || "" };
-  const [{ data: deson, error: desonError }, { data: naoDeson, error: naoDesonError }] = await Promise.all([
-    supabase.rpc("calcular_custo_composicao", { ...args, p_regime: "desonerado" }),
-    supabase.rpc("calcular_custo_composicao", { ...args, p_regime: "nao_desonerado" }),
-  ]);
-  if (desonError || naoDesonError) throw (desonError ?? naoDesonError);
-  return { deson: Number(deson) || 0, nao_deson: Number(naoDeson) || 0 };
-}
-
 function CompList({ uf, mes, fonte, reloadKey, onReload }: { uf: string; mes: string; fonte: string; reloadKey: number; onReload: () => void }) {
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
@@ -296,28 +306,15 @@ function CompList({ uf, mes, fonte, reloadKey, onReload }: { uf: string; mes: st
   }, [rows, effUf, mes]);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const entries = await Promise.all(rows.map(async (r: any) => {
-        if (!isPropriaFonte(r.fonte)) {
-          return [r.id, { deson: Number(r.custo_desonerado) || 0, nao_deson: Number(r.custo_nao_desonerado) || 0 }] as const;
-        }
-        if (Number(r.custo_desonerado) > 0 || Number(r.custo_nao_desonerado) > 0) {
-          return [r.id, { deson: Number(r.custo_desonerado) || 0, nao_deson: Number(r.custo_nao_desonerado) || 0 }] as const;
-        }
-        return [r.id, await computeCompTotals(r, uf, mes)] as const;
-        }));
-        if (cancelled) return;
-        const map: Record<string, { deson: number; nao_deson: number }> = {};
-        entries.forEach(([id, v]) => { map[id] = v; });
-        setComputed(map);
-      } catch (error: any) {
-        if (!cancelled) toast.error(`Erro ao calcular composição própria: ${error?.message ?? "função de cálculo indisponível"}`);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [rows, uf, mes]);
+    const map: Record<string, { deson: number; nao_deson: number }> = {};
+    rows.forEach((r: any) => {
+      map[r.id] = {
+        deson: Number(r.custo_desonerado ?? r.preco_desonerado) || 0,
+        nao_deson: Number(r.custo_nao_desonerado ?? r.preco_nao_desonerado) || 0,
+      };
+    });
+    setComputed(map);
+  }, [rows]);
 
   const remove = async (r: any) => {
     const { error } = await (supabase as any).from("catalogo_composicao_itens").delete().eq("fonte", PROPRIA).eq("codigo_composicao", r.codigo);
