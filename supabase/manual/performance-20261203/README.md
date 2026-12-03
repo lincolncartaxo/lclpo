@@ -14,15 +14,20 @@ Estes arquivos **não devem ser executados em conjunto** e não são uma migrati
 8. Teste criação, edição, composição filha, cotação e tentativas de ciclo.
 9. Execute `04_rpc_cpu_composicao.sql`.
 10. Teste a CPU de uma composição própria dentro do LclPlan autenticado.
-11. Só depois publique o frontend que consome as duas RPCs em lote.
+11. Execute `05_fix_timeout_salvamento_composicao.sql` para corrigir o salvamento em lote
+    de composições próprias e o cálculo de cotações vinculadas por `cotacao_id`.
+12. Teste edição de composição com cotação e só depois publique o frontend.
 
 ## Importante
 
-- Não executar os cinco arquivos de uma vez.
+- Não executar os seis arquivos de uma vez.
 - Não aplicar `02_trigger_anti_ciclo.sql` se o diagnóstico retornar ciclos existentes.
 - As RPCs em lote reduzem chamadas do frontend, mas ainda usam o cálculo recursivo atual; são uma etapa intermediária.
 - O frontend já consome `calcular_custos_composicoes_lote` na listagem de composições próprias e `obter_cpu_composicao_lote` na CPU. Portanto, não publique o frontend em um ambiente onde `03_rpc_lote_composicoes.sql` e `04_rpc_cpu_composicao.sql` ainda não tenham sido aplicados.
 - A validação da cotação deve ocorrer dentro do LclPlan autenticado como membro da organização; o SQL Editor não possui `auth.uid()`.
+- O arquivo `05_fix_timeout_salvamento_composicao.sql` deve ser aplicado depois dos arquivos
+  de RPC/trigger já validados. Ele altera a função de salvamento e precisa ser testado com
+  uma composição própria real, contendo ao menos uma cotação da mesma empresa.
 - Os arquivos `pnpm-lock.yaml` e `pnpm-workspace.yaml` não fazem parte desta alteração.
 
 ## Reversão
