@@ -1958,10 +1958,6 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
     
     if (sel.abc) {
       const rows: (string|number)[][] = [["Item","Grupo","Fonte","Código","Descrição","Un.","Qtd","Preço Unit S/BDI","Preço Unit C/BDI","Total","Peso %","Peso Acum %"]];
-      rows.push(["LEGENDA", "A", "", "", "Prioridade alta — itens que acumulam até 80% do valor", "", "", "", "", "", "", ""]);
-      rows.push(["", "B", "", "", "Prioridade média — itens entre 80% e 95% do acumulado", "", "", "", "", "", "", ""]);
-      rows.push(["", "C", "", "", "Prioridade baixa — itens acima de 95% do acumulado", "", "", "", "", "", "", ""]);
-      
       const map = new Map<string, any>();
       items.filter((i: any) => i.quantidade > 0 && i.preco_unitario > 0).forEach((i: any) => {
         const key = (i.codigo || i.descricao).trim().toUpperCase();
@@ -2092,8 +2088,12 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
       
       const titleRowIndex = headerInfo.length - 1;
 
-      // Prepend the metadata header to the table data
-      const finalRows = [...headerInfo, ...s.rows];
+      // A legenda da Curva ABC fica fora do corpo da tabela, em uma área
+      // discreta entre o título da seção e o cabeçalho dos dados.
+      const abcLegendRows: any[][] = s.key === "abc" ? [
+        ["Legenda", "A", "até 80%", "", "B", "80% a 95%", "", "C", "acima de 95%"],
+      ] : [];
+      const finalRows = [...headerInfo, ...abcLegendRows, ...s.rows];
       const ws = XLSX.utils.aoa_to_sheet(finalRows);
 
       const lastCol = Math.max(0, (s.rows[0]?.length ?? 1) - 1);
@@ -2128,9 +2128,24 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
         });
       }
 
+      abcLegendRows.forEach((row, index) => {
+        const legendRow = headerInfo.length + index;
+        for (let c = 0; c <= lastCol; c++) {
+          setStyle(legendRow, c, {
+            fill: { fgColor: { rgb: "FAFAF8" } },
+            font: { color: { rgb: "667085" }, sz: 9, italic: c === 0 },
+            alignment: { vertical: "center", horizontal: "left" },
+            border: { bottom: { style: "hair", color: { rgb: "E5E7EB" } } },
+          });
+        }
+        setStyle(legendRow, 1, { font: { bold: true, color: { rgb: ABC_GROUP_STYLES.A.text }, sz: 9 }, alignment: { horizontal: "center", vertical: "center" } });
+        setStyle(legendRow, 4, { font: { bold: true, color: { rgb: ABC_GROUP_STYLES.B.text }, sz: 9 }, alignment: { horizontal: "center", vertical: "center" } });
+        setStyle(legendRow, 7, { font: { bold: true, color: { rgb: ABC_GROUP_STYLES.C.text }, sz: 9 }, alignment: { horizontal: "center", vertical: "center" } });
+      });
+
       const hasHead = Array.isArray(s.rows[0]) && typeof s.rows[0][0] === "string" && s.rows.length > 1;
       const headerRows = s.key === "cronograma" ? 2 : 1;
-      const dataStart = headerInfo.length;
+      const dataStart = headerInfo.length + abcLegendRows.length;
       if (hasHead) {
         for (let h = 0; h < headerRows; h++) for (let c = 0; c <= lastCol; c++) {
           setStyle(dataStart + h, c, {
@@ -2197,7 +2212,7 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
             if (c === 1) style.alignment = { ...style.alignment, horizontal: "center" };
           }
           if (typeof value === "number") {
-            style.numFmt = /%/.test(header) ? "0.00" : /(PREÇO|CUSTO|TOTAL|INVESTIMENTO|REPASSE|CONTRAPARTIDA|BDI)/.test(header) ? 'R$ #,##0.00' : "#,##0.0000";
+            style.numFmt = s.key === "abc" && c === 0 ? "0" : /%/.test(header) ? "0.00" : /(PREÇO|CUSTO|TOTAL|INVESTIMENTO|REPASSE|CONTRAPARTIDA|BDI)/.test(header) ? 'R$ #,##0.00' : "#,##0.0000";
             style.alignment = { ...style.alignment, horizontal: "right" };
           }
           if (s.key === "qci") style.alignment = { ...style.alignment, horizontal: c === 0 ? "left" : "center" };
@@ -2314,11 +2329,22 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
 
       doc.setTextColor(0, 0, 0);
 
+      const tableStartY = s.key === "abc" ? headerY + 15 : headerY + 8;
+      if (s.key === "abc") {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7);
+        doc.setTextColor(102, 112, 133);
+        doc.text("Legenda: A — até 80% | B — de 80% a 95% | C — acima de 95%", 14, headerY + 11);
+        doc.setTextColor(0, 0, 0);
+      }
+
       const hasHead = s.key !== "bdi" && Array.isArray(s.rows[0]) && typeof s.rows[0][0] === "string" && s.rows.length > 1;
       const headerRows = s.key === "cronograma" ? 2 : 1;
       const head = hasHead ? s.rows.slice(0, headerRows).map(r => r.map(String)) : undefined;
       const body = (hasHead ? s.rows.slice(headerRows) : s.rows).map(r =>
-        r.map(c => typeof c === "number" ? c.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(c))
+        r.map((c, columnIndex) => typeof c === "number"
+          ? c.toLocaleString("pt-BR", s.key === "abc" && columnIndex === 0 ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+          : String(c))
       );
       const stageBodyRows = new Set<number>();
       if (hasHead && (s.key === "planilha" || s.key === "memoria")) {
@@ -2331,7 +2357,7 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
       }
 
       autoTable(doc, { 
-        startY: headerY + 8, 
+        startY: tableStartY,
         head, 
         body, 
         theme: 'grid',
@@ -3126,9 +3152,9 @@ const abcGroupFor = (index: number, rows: any[]): AbcGroup => {
 };
 
 const ABC_GROUP_STYLES: Record<AbcGroup, { label: string; description: string; row: string; badge: string; fill: string; text: string }> = {
-  A: { label: "A", description: "Prioridade alta · até 80% do acumulado", row: "bg-red-50/80 hover:bg-red-100/80", badge: "border-red-300 bg-red-100 text-red-800", fill: "FCE4D6", text: "9C0006" },
-  B: { label: "B", description: "Prioridade média · de 80% a 95%", row: "bg-amber-50/80 hover:bg-amber-100/80", badge: "border-amber-300 bg-amber-100 text-amber-800", fill: "FFF2CC", text: "9C6500" },
-  C: { label: "C", description: "Prioridade baixa · acima de 95%", row: "bg-emerald-50/80 hover:bg-emerald-100/80", badge: "border-emerald-300 bg-emerald-100 text-emerald-800", fill: "E2F0D9", text: "006100" },
+  A: { label: "A", description: "Prioridade alta · até 80% do acumulado", row: "bg-red-50/50 hover:bg-red-50", badge: "border-red-200 bg-red-50 text-red-700", fill: "FFF4EE", text: "7F1D1D" },
+  B: { label: "B", description: "Prioridade média · de 80% a 95%", row: "bg-amber-50/50 hover:bg-amber-50", badge: "border-amber-200 bg-amber-50 text-amber-700", fill: "FFFAE8", text: "854D0E" },
+  C: { label: "C", description: "Prioridade baixa · acima de 95%", row: "bg-emerald-50/50 hover:bg-emerald-50", badge: "border-emerald-200 bg-emerald-50 text-emerald-700", fill: "F2FAEE", text: "166534" },
 };
 
 const hexToRgb = (hex: string): [number, number, number] => [
