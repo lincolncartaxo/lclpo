@@ -587,30 +587,29 @@ function ItemPickerDialog({
 
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
     const t = setTimeout(async () => {
-      if (!q.trim()) { setResults([]); return; }
+      if (!q.trim()) { setResults([]); setLoading(false); return; }
       setLoading(true);
       if (fonte === "COTAÇÃO") {
         const codeQuery = (supabase as any).from("cotacoes_empresa")
-          .select("id,codigo,descricao,unidade,tipo_item")
+          .select("id,codigo,descricao,unidade,tipo_item,metodo_calculo")
           .order("updated_at", { ascending: false }).limit(20);
         const descriptionQuery = (supabase as any).from("cotacoes_empresa")
-          .select("id,codigo,descricao,unidade,tipo_item")
+          .select("id,codigo,descricao,unidade,tipo_item,metodo_calculo")
           .order("updated_at", { ascending: false }).limit(20);
         codeQuery.ilike("codigo", `%${q.trim()}%`);
         const keywords = searchKeywords(q);
         keywords.forEach(keyword => { descriptionQuery.ilike("descricao", `%${keyword}%`); });
         const [{ data: byCode }, { data: byDescription }] = await Promise.all([codeQuery, descriptionQuery]);
+        if (cancelled) return;
         const data = Array.from(new Map([...(byCode ?? []), ...(byDescription ?? [])].map((row: any) => [row.id, row])).values());
         const quoteRows = await Promise.all((data ?? []).map(async (row: any) => {
-          const [{ data: quote }, { data: proposals }] = await Promise.all([
-            (supabase as any).from("cotacoes_empresa").select("metodo_calculo").eq("id", row.id).single(),
-            (supabase as any).from("cotacao_propostas").select("valor").eq("cotacao_id", row.id),
-          ]);
+          const { data: proposals } = await (supabase as any).from("cotacao_propostas").select("valor").eq("cotacao_id", row.id);
           const values = (proposals ?? []).map((p: any) => Number(p.valor)).filter(Number.isFinite);
           let price = 0;
-          if (values.length && quote?.metodo_calculo === "menor") price = Math.min(...values);
-          else if (values.length && quote?.metodo_calculo === "media") price = values.reduce((sum: number, value: number) => sum + value, 0) / values.length;
+          if (values.length && row.metodo_calculo === "menor") price = Math.min(...values);
+          else if (values.length && row.metodo_calculo === "media") price = values.reduce((sum: number, value: number) => sum + value, 0) / values.length;
           else if (values.length) {
             const sorted = [...values].sort((a, b) => a - b);
             const middle = Math.floor(sorted.length / 2);
@@ -622,6 +621,7 @@ function ItemPickerDialog({
             preco_desonerado: Number(price) || 0, preco_nao_desonerado: Number(price) || 0,
           } as PickedItem;
         }));
+        if (cancelled) return;
         setResults(quoteRows); setLoading(false); return;
       }
       const isInsumo = tipo === "INSUMO";
@@ -638,6 +638,7 @@ function ItemPickerDialog({
       const keywords = searchKeywords(q);
       keywords.forEach(keyword => { descriptionQuery = descriptionQuery.ilike("descricao", `%${keyword}%`); });
       const [byCode, byDescription] = await Promise.all([codeQuery, descriptionQuery]);
+      if (cancelled) return;
       const catalogo = Array.from(new Map([...(byCode.data ?? []), ...(byDescription.data ?? [])].map((row: any) => [`${row.fonte}|${row.codigo}`, row])).values());
       const codes = catalogo.map((d: any) => d.codigo).filter(Boolean);
       if (!codes.length) { setResults([]); setLoading(false); return; }
@@ -646,6 +647,7 @@ function ItemPickerDialog({
       if (uf) priceQuery = priceQuery.eq("uf", uf);
       if (mes_ref) priceQuery = priceQuery.eq("mes_ref", mes_ref);
       const { data: prices } = await priceQuery;
+      if (cancelled) return;
       const resultMap = new Map<string, PickedItem>();
       (prices ?? []).forEach((price: any) => {
         const code = String(price[codeColumn]);
@@ -666,6 +668,7 @@ function ItemPickerDialog({
             const { data: ownPrices } = await (supabase as any).from("base_propria_insumos")
               .select("codigo,preco_desonerado,preco_nao_desonerado")
               .in("codigo", proprios.map((row: any) => row.codigo));
+            if (cancelled) return;
             (ownPrices ?? []).forEach((price: any) => {
               const row = proprios.find((item: any) => String(item.codigo) === String(price.codigo));
               if (row) resultMap.set(`${row.fonte}|${row.codigo}`, {
@@ -687,12 +690,13 @@ function ItemPickerDialog({
               preco_desonerado: Number(deson) || 0, preco_nao_desonerado: Number(naoDeson) || 0,
             });
           }));
+          if (cancelled) return;
         }
       }
       setResults(Array.from(resultMap.values()).slice(0, 20));
       setLoading(false);
     }, 250);
-    return () => clearTimeout(t);
+    return () => { cancelled = true; clearTimeout(t); };
   }, [q, tipo, fonte, uf, mes_ref, open]);
 
   return (
