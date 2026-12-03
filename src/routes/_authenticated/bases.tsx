@@ -463,77 +463,33 @@ function CpuSheet({ row, uf, mes, onClose }: { row: any | null; uf: string; mes:
   const [loading, setLoading] = useState(false);
   useEffect(() => {
     if (!row) { setRows([]); return; }
+    let cancelled = false;
     setLoading(true);
     (async () => {
-      const { data: itens } = await (supabase as any)
-        .from("catalogo_composicao_itens")
-        .select("*")
-        .in("fonte", Array.from(new Set([row.fonte, PROPRIA, "PROPRIA"])) )
-        .eq("codigo_composicao", row.codigo);
-
-      if (!itens || itens.length === 0) {
-        setRows([]);
-        setLoading(false);
-        return;
-      }
-
       const effUf = uf === "__all" ? (row.uf || "PB") : uf;
       const effMes = toMesRef(mes || row.mes_ref || "");
-      const rowsWithPrices = await Promise.all(itens.map(async (i: any) => {
-        let fonteItem = String(i.fonte_item || "");
-        const codeVariants = Array.from(new Set([String(i.codigo_item), String(i.codigo_item).padStart(8, "0")]));
-        let prices: any[] = [];
-        if (!fonteItem && isPropriaFonte(row.fonte)) {
-          if (i.tipo_item === "INSUMO") {
-            let priceQuery: any = (supabase as any).from("precos_historicos_insumos")
-              .select("fonte,preco_desonerado,preco_nao_desonerado,uf,mes_ref")
-              .in("codigo_insumo", codeVariants).in("uf", [effUf, "BR"]);
-            if (effMes) priceQuery = priceQuery.eq("mes_ref", effMes);
-            else priceQuery = priceQuery.order("mes_ref", { ascending: false });
-            const { data } = await priceQuery.order("uf", { ascending: false }).limit(1);
-            prices = data ?? [];
-            fonteItem = prices[0]?.fonte ?? "";
-          }
-          if (!fonteItem) {
-            const sourceTable = i.tipo_item === "COMPOSICAO" ? "catalogo_composicoes" : "catalogo_insumos";
-            const { data: sources } = await (supabase as any).from(sourceTable).select("fonte").in("codigo", codeVariants).neq("fonte", PROPRIA).limit(1);
-            fonteItem = sources?.[0]?.fonte ?? "";
-          }
-        }
-        fonteItem = fonteItem || String(row.fonte);
-        const metaTable = i.tipo_item === "COMPOSICAO" ? "catalogo_composicoes" : "catalogo_insumos";
-        const quoteMeta = i.cotacao_id
-          ? (await (supabase as any).from("cotacoes_empresa").select("codigo,descricao,unidade").eq("id", i.cotacao_id).maybeSingle()).data
-          : null;
-        const meta = quoteMeta ?? (await (supabase as any).from(metaTable).select("codigo,descricao,unidade").eq("fonte", fonteItem).in("codigo", codeVariants).limit(1)).data?.[0];
-        let deson = 0;
-        let naoDeson = 0;
-        if (i.tipo_item === "COMPOSICAO") {
-          const desonResult = await supabase.rpc("calcular_custo_composicao", { p_fonte: fonteItem, p_codigo: String(i.codigo_item), p_uf: effUf, p_mes_ref: effMes, p_regime: "desonerado" });
-          const naoResult = await supabase.rpc("calcular_custo_composicao", { p_fonte: fonteItem, p_codigo: String(i.codigo_item), p_uf: effUf, p_mes_ref: effMes, p_regime: "nao_desonerado" });
-          deson = Number(desonResult.data ?? 0); naoDeson = Number(naoResult.data ?? 0);
-        } else if (i.cotacao_id) {
-          const { data: quotePrice } = await supabase.rpc("calcular_cotacao", { p_cotacao_id: i.cotacao_id });
-          deson = Number(quotePrice ?? 0); naoDeson = Number(quotePrice ?? 0);
-        } else {
-          if (!prices.length || prices[0]?.fonte !== fonteItem) {
-            let priceQuery: any = (supabase as any).from("precos_historicos_insumos")
-              .select("fonte,preco_desonerado,preco_nao_desonerado,uf,mes_ref")
-              .in("codigo_insumo", codeVariants).eq("fonte", fonteItem).in("uf", [effUf, "BR"]);
-            if (effMes) priceQuery = priceQuery.eq("mes_ref", effMes);
-            else priceQuery = priceQuery.order("mes_ref", { ascending: false });
-            const { data } = await priceQuery.order("uf", { ascending: false }).limit(1);
-            prices = data ?? [];
-          }
-          const price = prices?.[0];
-          deson = Number(price?.preco_desonerado ?? 0); naoDeson = Number(price?.preco_nao_desonerado ?? 0);
-        }
-        return { ...i, fonte_item: fonteItem, descricao: meta?.descricao ?? "", unidade: meta?.unidade ?? "", preco_desonerado: deson, preco_nao_desonerado: naoDeson };
-      }));
-
-      setRows(rowsWithPrices);
-      setLoading(false);
-    })();
+      const { data, error } = await (supabase as any).rpc("obter_cpu_composicao_lote", {
+        p_fonte: row.fonte,
+        p_codigo: row.codigo,
+        p_uf: effUf,
+        p_mes_ref: effMes,
+      });
+      if (cancelled) return;
+      if (error) {
+        toast.error(`Erro ao carregar CPU: ${error.message}`);
+        setRows([]);
+        return;
+      }
+      setRows(data ?? []);
+    })().catch((error: any) => {
+      if (!cancelled) {
+        toast.error(`Erro ao carregar CPU: ${error?.message ?? "função de CPU indisponível"}`);
+        setRows([]);
+      }
+    }).finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => { cancelled = true; };
   }, [row, uf, mes]);
 
   // Arredonda os subtotais na mesma precisão exibida e soma os valores
@@ -565,12 +521,12 @@ function CpuSheet({ row, uf, mes, onClose }: { row: any | null; uf: string; mes:
                 <tr key={r.id}>
                   <td>{r.fonte_item ?? "—"}</td><td>{r.tipo_item ?? "—"}</td>
                   <td>{r.codigo_item ?? "—"}</td>
-                  <td>{r.descricao}</td>
+                  <td>{r.descricao}{r.erro && <span className="ml-1 text-destructive" title={r.erro}>({r.erro})</span>}</td>
                   <td>{r.unidade ?? "—"}</td>
                   <td className="num">{Number(r.coeficiente).toLocaleString("pt-BR",{minimumFractionDigits:4,maximumFractionDigits:6})}</td>
-                  <td className="num">{fmtBRL(r.preco_desonerado)}</td>
+                  <td className="num">{r.erro ? "—" : fmtBRL(r.preco_desonerado)}</td>
                   <td className="num">{fmtBRL(subtotalDeson(r))}</td>
-                  <td className="num">{fmtBRL(r.preco_nao_desonerado)}</td>
+                  <td className="num">{r.erro ? "—" : fmtBRL(r.preco_nao_desonerado)}</td>
                   <td className="num">{fmtBRL(subtotalNaoDeson(r))}</td>
                 </tr>
               ))}
