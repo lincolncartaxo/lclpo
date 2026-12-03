@@ -3189,13 +3189,13 @@ function CurvaABCTab({ orcId, items, bdiPct }: any) {
             const hPct = (i.total / maxVal) * 100;
             const lineY = 100 - i.acumulado;
             return (
-              <div key={i.id} className="relative flex-1 flex flex-col justify-end group h-full z-10">
-                <div className="bg-slate-300 hover:bg-slate-400 transition-colors w-full rounded-t-sm" style={{ height: `${Math.max(0, Math.min(100, hPct))}%`, minHeight: '1px' }}></div>
+              <div key={i.id} className="relative flex-1 flex flex-col justify-end group h-full z-0">
+                <div className="relative z-0 bg-slate-300 hover:bg-slate-400 transition-colors w-full rounded-t-sm" style={{ height: `${Math.max(0, Math.min(100, hPct))}%`, minHeight: '1px' }}></div>
                 <div className="absolute -bottom-5 w-full text-center text-[10px] text-muted-foreground truncate" title={`Item ${i.position}`}>{i.position}</div>
                 {/* Linha de acumulado (aproximação visual) */}
-                <div className="absolute w-2 h-2 rounded-full bg-blue-600 left-1/2 -translate-x-1/2 z-20 shadow-[0_0_0_2px_white]" style={{ top: `${lineY}%` }}></div>
+                <div className="absolute w-2 h-2 rounded-full bg-blue-600 left-1/2 -translate-x-1/2 z-30 shadow-[0_0_0_2px_white]" style={{ top: `${lineY}%` }}></div>
                 {idx < chartItems.length - 1 && (
-                  <svg className="absolute w-[calc(100%+8px)] h-full overflow-visible left-1/2 top-0 pointer-events-none z-10">
+                  <svg className="absolute w-[calc(100%+8px)] h-full overflow-visible left-1/2 top-0 pointer-events-none z-20">
                     <line x1="0" y1={`${lineY}%`} x2="100%" y2={`${100 - chartItems[idx+1].acumulado}%`} stroke="#2563eb" strokeWidth="2" />
                   </svg>
                 )}
