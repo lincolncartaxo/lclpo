@@ -604,9 +604,21 @@ function ItemPickerDialog({
         const [{ data: byCode }, { data: byDescription }] = await Promise.all([codeQuery, descriptionQuery]);
         if (cancelled) return;
         const data = Array.from(new Map([...(byCode ?? []), ...(byDescription ?? [])].map((row: any) => [row.id, row])).values());
-        const quoteRows = await Promise.all((data ?? []).map(async (row: any) => {
-          const { data: proposals } = await (supabase as any).from("cotacao_propostas").select("valor").eq("cotacao_id", row.id);
-          const values = (proposals ?? []).map((p: any) => Number(p.valor)).filter(Number.isFinite);
+        const quoteIds = data.map((row: any) => row.id).filter(Boolean);
+        const { data: proposals } = quoteIds.length
+          ? await (supabase as any).from("cotacao_propostas").select("cotacao_id,valor").in("cotacao_id", quoteIds)
+          : { data: [] };
+        if (cancelled) return;
+        const proposalsByQuote = new Map<string, number[]>();
+        (proposals ?? []).forEach((proposal: any) => {
+          const value = Number(proposal.valor);
+          if (!Number.isFinite(value)) return;
+          const values = proposalsByQuote.get(String(proposal.cotacao_id)) ?? [];
+          values.push(value);
+          proposalsByQuote.set(String(proposal.cotacao_id), values);
+        });
+        const quoteRows = data.map((row: any) => {
+          const values = proposalsByQuote.get(String(row.id)) ?? [];
           let price = 0;
           if (values.length && row.metodo_calculo === "menor") price = Math.min(...values);
           else if (values.length && row.metodo_calculo === "media") price = values.reduce((sum: number, value: number) => sum + value, 0) / values.length;
@@ -620,7 +632,7 @@ function ItemPickerDialog({
             descricao: row.descricao, unidade: row.unidade,
             preco_desonerado: Number(price) || 0, preco_nao_desonerado: Number(price) || 0,
           } as PickedItem;
-        }));
+        });
         if (cancelled) return;
         setResults(quoteRows); setLoading(false); return;
       }
