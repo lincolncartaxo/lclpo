@@ -16,11 +16,13 @@ Estes arquivos **não devem ser executados em conjunto** e não são uma migrati
 10. Teste a CPU de uma composição própria dentro do LclPlan autenticado.
 11. Execute `05_fix_timeout_salvamento_composicao.sql` para corrigir o salvamento em lote
     de composições próprias e o cálculo de cotações vinculadas por `cotacao_id`.
-12. Teste edição de composição com cotação e só depois publique o frontend.
+12. Execute `06_unidade_propostas_cotacao.sql` para sincronizar a unidade das propostas
+    com a unidade do item cotado, inclusive nas propostas antigas.
+13. Teste edição de composição com cotação, cadastro de proposta e só depois publique o frontend.
 
 ## Importante
 
-- Não executar os seis arquivos de uma vez.
+- Não executar os sete arquivos de uma vez.
 - Não aplicar `02_trigger_anti_ciclo.sql` se o diagnóstico retornar ciclos existentes.
 - As RPCs em lote reduzem chamadas do frontend, mas ainda usam o cálculo recursivo atual; são uma etapa intermediária.
 - O frontend já consome `calcular_custos_composicoes_lote` na listagem de composições próprias e `obter_cpu_composicao_lote` na CPU. Portanto, não publique o frontend em um ambiente onde `03_rpc_lote_composicoes.sql` e `04_rpc_cpu_composicao.sql` ainda não tenham sido aplicados.
@@ -28,6 +30,8 @@ Estes arquivos **não devem ser executados em conjunto** e não são uma migrati
 - O arquivo `05_fix_timeout_salvamento_composicao.sql` deve ser aplicado depois dos arquivos
   de RPC/trigger já validados. Ele altera a função de salvamento e precisa ser testado com
   uma composição própria real, contendo ao menos uma cotação da mesma empresa.
+- O arquivo `06_unidade_propostas_cotacao.sql` corrige propostas existentes e impede que
+  novas propostas gravem unidade diferente da unidade cadastrada na cotação.
 - Os arquivos `pnpm-lock.yaml` e `pnpm-workspace.yaml` não fazem parte desta alteração.
 
 ## Reversão
