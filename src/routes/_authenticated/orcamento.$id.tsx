@@ -128,6 +128,16 @@ function groupItemsByEtapa(items: Item[], etapas: string[], drafts: Record<strin
   return map;
 }
 
+function hasSubetapas(groups: Record<string, { label: string; list: Item[] }>, etapa: string) {
+  const prefix = prefixOf(groups[etapa]?.label ?? "");
+  if (!prefix) return false;
+  return Object.entries(groups).some(([key, group]) => {
+    if (key === etapa) return false;
+    const childPrefix = prefixOf(group.label);
+    return childPrefix.startsWith(`${prefix}.`);
+  });
+}
+
 export const Route = createFileRoute("/_authenticated/orcamento/$id")({
   head: () => pageMetadata("Editor de Orçamento", "Elabore a planilha orçamentária, BDI, cronograma e relatórios de obras no LclPlan."),
   component: Editor,
@@ -788,7 +798,7 @@ function PlanilhaTab({ orcId, items, reload, onItemUpdated, bdiPct, regime, uf, 
                     </tr>
                   );
                 })}
-                {group.list.length===0 && <tr><td colSpan={11} className="text-center text-muted-foreground py-3 text-xs italic">Etapa vazia — adicione itens a ela.</td></tr>}
+                {group.list.length===0 && !hasSubetapas(grouped, etapa) && <tr><td colSpan={11} className="text-center text-muted-foreground py-3 text-xs italic">Etapa vazia — adicione itens a ela.</td></tr>}
               </React.Fragment>
             ))}
             {items.length===0 && etapasExistentes.length===0 && <tr><td colSpan={11} className="text-center text-muted-foreground py-8">Crie uma etapa e adicione o primeiro item.</td></tr>}
