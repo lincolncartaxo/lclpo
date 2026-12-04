@@ -18,11 +18,13 @@ Estes arquivos **não devem ser executados em conjunto** e não são uma migrati
     de composições próprias e o cálculo de cotações vinculadas por `cotacao_id`.
 12. Execute `06_unidade_propostas_cotacao.sql` para sincronizar a unidade das propostas
     com a unidade do item cotado, inclusive nas propostas antigas.
-13. Teste edição de composição com cotação, cadastro de proposta e só depois publique o frontend.
+13. Execute `07_codigo_editavel_composicao.sql` para permitir a alteração transacional do
+    código, mantendo atualizadas as referências da CPU e dos orçamentos.
+14. Teste edição de composição com código e cotação, cadastro de proposta e só depois publique o frontend.
 
 ## Importante
 
-- Não executar os sete arquivos de uma vez.
+- Não executar os oito arquivos de uma vez.
 - Não aplicar `02_trigger_anti_ciclo.sql` se o diagnóstico retornar ciclos existentes.
 - As RPCs em lote reduzem chamadas do frontend, mas ainda usam o cálculo recursivo atual; são uma etapa intermediária.
 - O frontend já consome `calcular_custos_composicoes_lote` na listagem de composições próprias e `obter_cpu_composicao_lote` na CPU. Portanto, não publique o frontend em um ambiente onde `03_rpc_lote_composicoes.sql` e `04_rpc_cpu_composicao.sql` ainda não tenham sido aplicados.
@@ -32,6 +34,8 @@ Estes arquivos **não devem ser executados em conjunto** e não são uma migrati
   uma composição própria real, contendo ao menos uma cotação da mesma empresa.
 - O arquivo `06_unidade_propostas_cotacao.sql` corrige propostas existentes e impede que
   novas propostas gravem unidade diferente da unidade cadastrada na cotação.
+- O arquivo `07_codigo_editavel_composicao.sql` exige que a composição anterior pertença
+  à empresa do usuário e rejeita códigos próprios já existentes.
 - Os arquivos `pnpm-lock.yaml` e `pnpm-workspace.yaml` não fazem parte desta alteração.
 
 ## Reversão

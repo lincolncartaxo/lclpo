@@ -769,6 +769,7 @@ function ItemPickerDialog({
 }
 
 function EditarComposicaoDialog({ row, onClose, onSaved }: { row: any | null; onClose: () => void; onSaved: () => void }) {
+  const [codigo, setCodigo] = useState("");
   const [descricao, setDescricao] = useState("");
   const [unidade, setUnidade] = useState("");
   const [lines, setLines] = useState<any[]>([]);
@@ -777,7 +778,7 @@ function EditarComposicaoDialog({ row, onClose, onSaved }: { row: any | null; on
   const [pickerIndex, setPickerIndex] = useState<number | null>(null);
   useEffect(() => {
     if (!row) return;
-    setDescricao(row.descricao ?? ""); setUnidade(row.unidade ?? ""); setLoading(true);
+    setCodigo(row.codigo ?? ""); setDescricao(row.descricao ?? ""); setUnidade(row.unidade ?? ""); setLoading(true);
     (async () => {
       const { data } = await (supabase as any).from("catalogo_composicao_itens")
         .select("codigo_item,tipo_item,coeficiente,fonte_item,cotacao_id")
@@ -812,11 +813,11 @@ function EditarComposicaoDialog({ row, onClose, onSaved }: { row: any | null; on
     })();
   }, [row]);
   const save = async () => {
-    if (!row || !descricao.trim()) return toast.error("Descrição obrigatória");
+    if (!row || !codigo.trim() || !descricao.trim()) return toast.error("Código e descrição são obrigatórios");
     const invalid = lines.some(l => !String(l.codigo_item ?? "").trim() || !String(l.fonte_item ?? "").trim() || !["INSUMO", "COMPOSICAO"].includes(String(l.tipo_item).toUpperCase()) || (String(l.fonte_item).toUpperCase() === "COTAÇÃO" && !String(l.cotacao_id ?? "").trim()));
     if (invalid) return toast.error("Preencha fonte, tipo e código de todos os subitens");
     const { error } = await (supabase as any).rpc("salvar_composicao_propria", {
-      payload: { codigo: row.codigo, descricao: descricao.trim(), unidade: unidade.trim() || null },
+      payload: { codigo_anterior: row.codigo, codigo: codigo.trim(), descricao: descricao.trim(), unidade: unidade.trim() || null },
       itens: lines.map(l => ({
         fonte_item: l.fonte_item, tipo_item: String(l.tipo_item).toUpperCase(),
         codigo_item: String(l.codigo_item).trim(), cotacao_id: l.cotacao_id || null, coeficiente: Number(String(l.coeficiente).replace(",", ".")) || 0,
@@ -835,7 +836,7 @@ function EditarComposicaoDialog({ row, onClose, onSaved }: { row: any | null; on
     <DialogContent className="max-w-5xl">
       <DialogHeader><DialogTitle>Editar composição própria</DialogTitle></DialogHeader>
       {row && <p className="text-sm text-muted-foreground">{row.codigo} · {row.fonte}</p>}
-      <div className="grid grid-cols-4 gap-3"><div><Label>Código</Label><Input value={row?.codigo ?? ""} readOnly className="bg-muted" /></div><div className="col-span-2"><Label>Descrição do código</Label><Input value={descricao} onChange={e=>setDescricao(e.target.value)} placeholder="Descrição da composição própria" /></div><div><Label>Unidade</Label><Input value={unidade} onChange={e=>setUnidade(e.target.value)} /></div></div>
+      <div className="grid grid-cols-4 gap-3"><div><Label>Código</Label><Input value={codigo} onChange={e=>setCodigo(e.target.value)} placeholder="Código da composição" /></div><div className="col-span-2"><Label>Descrição do código</Label><Input value={descricao} onChange={e=>setDescricao(e.target.value)} placeholder="Descrição da composição própria" /></div><div><Label>Unidade</Label><Input value={unidade} onChange={e=>setUnidade(e.target.value)} /></div></div>
       <div className="flex gap-2 justify-end"><Button type="button" size="sm" variant="secondary" onClick={()=>{setPickerIndex(null);setPickerOpen(true);}}><Plus className="size-3 mr-1"/>Adicionar do banco</Button><Button type="button" size="sm" variant="outline" onClick={addBlank}><Plus className="size-3 mr-1"/>Adicionar linha</Button></div>
       <div className="rounded border max-h-72 overflow-auto"><table className="budget-table min-w-[760px]"><thead><tr><th>Fonte</th><th>Tipo</th><th>Código</th><th>Descrição</th><th>Un.</th><th>Coeficiente</th><th></th></tr></thead><tbody>{lines.map((l,i)=><tr key={`${l.codigo_item}-${i}`}>
         <td><Input className="h-8 w-28" value={l.fonte_item ?? ""} onChange={e=>setLines(prev=>prev.map((x,j)=>j===i?{...x,fonte_item:e.target.value}:x))}/></td>
