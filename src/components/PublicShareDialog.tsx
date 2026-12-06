@@ -12,6 +12,16 @@ const makeToken = () => {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 };
 
+const publicAppOrigin = () => {
+  const configured = String(import.meta.env.VITE_PUBLIC_APP_URL || "").trim().replace(/\/$/, "");
+  if (configured) return configured;
+  const host = window.location.hostname;
+  // O domínio de preview do Lovable é protegido pelo auth bridge e não deve
+  // ser distribuído como link público. A produção oficial é aberta a anônimos.
+  if (host.endsWith(".lovableproject.com") || host === "lovable.dev") return "https://lclplan.com.br";
+  return window.location.origin;
+};
+
 type LinkRow = { id: string; created_at: string; expires_at: string | null; revoked_at: string | null; access_count: number };
 
 export function PublicShareDialog({ orcamentoId, label, open, onClose }: { orcamentoId: string; label: string; open: boolean; onClose: () => void }) {
@@ -36,7 +46,7 @@ export function PublicShareDialog({ orcamentoId, label, open, onClose }: { orcam
     const { error } = await db.rpc("criar_link_publico_orcamento", { p_orcamento_id: orcamentoId, p_token: token, p_expires_at: expiresAt });
     setBusy(false);
     if (error) return toast.error(error.message);
-    const url = `${window.location.origin}/orcamento-publico/${token}`;
+    const url = `${publicAppOrigin()}/orcamento-publico/${token}`;
     setCreatedUrl(url);
     await navigator.clipboard?.writeText(url);
     toast.success("Link público criado e copiado.");
