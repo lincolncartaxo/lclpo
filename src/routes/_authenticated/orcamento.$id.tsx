@@ -157,6 +157,8 @@ type Item = {
   uf_precos?: string | null;
 };
 
+const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+
 function totalEtapaComDescendentes(
   groups: Record<string, { label: string; list: Item[] }>,
   etapa: string,
@@ -1958,8 +1960,8 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
           const mems = i.memoria || [];
           mems.forEach((m: any) => {
              const fDim = (d1: number, d2: number) => { if (d1 + d2 === 0) return 1; if (d2 !== 0) return (d1 + d2) / 2; return d1; };
-             const p = fDim(m.x1, m.x2) * fDim(m.y1, m.y2) * fDim(m.z1, m.z2);
-             rows.push(["", m.descricao, Number(m.vez), Number(m.x1), Number(m.x2), Number(m.y1), Number(m.y2), Number(m.z1), Number(m.z2), p, p * m.vez, "", ""]);
+             const p = round2(fDim(m.x1, m.x2) * fDim(m.y1, m.y2) * fDim(m.z1, m.z2));
+             rows.push(["", m.descricao, Number(m.vez), Number(m.x1), Number(m.x2), Number(m.y1), Number(m.y2), Number(m.z1), Number(m.z2), p, round2(p * Number(m.vez)), "", ""]);
           });
         });
       });
@@ -3076,19 +3078,19 @@ function MemoriaItemRow({ item, onItemUpdated }: { item: Item; onItemUpdated: (i
   };
 
   const memsCalc = mems.map(m => {
-    const p = fDim(m.x1, m.x2) * fDim(m.y1, m.y2) * fDim(m.z1, m.z2);
-    return { ...m, parcial: p, total: p * m.vez };
+    const p = round2(fDim(m.x1, m.x2) * fDim(m.y1, m.y2) * fDim(m.z1, m.z2));
+    return { ...m, parcial: p, total: round2(p * Number(m.vez)) };
   });
   
-  const geral = memsCalc.length > 0 ? memsCalc.reduce((a, b) => a + b.total, 0) : item.quantidade;
+  const geral = memsCalc.length > 0 ? round2(memsCalc.reduce((a, b) => a + b.total, 0)) : round2(Number(item.quantidade));
 
   const saveToDb = async (newMems: any[]) => {
     setSaving(true);
     const calc = newMems.map(m => {
-      const p = fDim(m.x1, m.x2) * fDim(m.y1, m.y2) * fDim(m.z1, m.z2);
-      return { ...m, parcial: p, total: p * m.vez };
+      const p = round2(fDim(m.x1, m.x2) * fDim(m.y1, m.y2) * fDim(m.z1, m.z2));
+      return { ...m, parcial: p, total: round2(p * Number(m.vez)) };
     });
-    const newGeral = calc.length > 0 ? calc.reduce((a, b) => a + b.total, 0) : item.quantidade;
+    const newGeral = calc.length > 0 ? round2(calc.reduce((a, b) => a + b.total, 0)) : round2(Number(item.quantidade));
     const { error } = await supabase.from("orcamento_itens").update({ memoria: newMems, quantidade: newGeral }).eq("id", item.id);
     setSaving(false);
     if (error) toast.error("Erro ao salvar memória");
@@ -3121,7 +3123,7 @@ function MemoriaItemRow({ item, onItemUpdated }: { item: Item; onItemUpdated: (i
       <tr className="border-b hover:bg-muted/20">
         <td className="p-2 border-r font-mono text-xs">{item.item}</td>
         <td colSpan={11} className="p-2 border-r text-xs font-medium bg-muted/5">{item.descricao}</td>
-        <td className="p-2 border-r text-center font-bold text-blue-600">{geral.toLocaleString('pt-BR', { maximumFractionDigits: 4 })}</td>
+        <td className="p-2 border-r text-center font-bold text-blue-600">{geral.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
         <td className="p-2 border-r text-center text-xs">{item.unidade}</td>
         <td className="p-1 text-center">
           <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={addMem} title="Adicionar Memória" disabled={saving}><Plus className="size-4" /></Button>
@@ -3138,8 +3140,8 @@ function MemoriaItemRow({ item, onItemUpdated }: { item: Item; onItemUpdated: (i
           <td className="p-1 border-r"><Input type="number" className="h-8 text-sm text-center px-1" value={m.y2} onChange={e=>updateMem(m.id, 'y2', Number(e.target.value))} onBlur={commitMem} /></td>
           <td className="p-1 border-r"><Input type="number" className="h-8 text-sm text-center px-1" value={m.z1} onChange={e=>updateMem(m.id, 'z1', Number(e.target.value))} onBlur={commitMem} /></td>
           <td className="p-1 border-r"><Input type="number" className="h-8 text-sm text-center px-1" value={m.z2} onChange={e=>updateMem(m.id, 'z2', Number(e.target.value))} onBlur={commitMem} /></td>
-          <td className="p-2 border-r text-center text-xs font-mono">{m.parcial.toLocaleString('pt-BR', { maximumFractionDigits: 4 })}</td>
-          <td className="p-2 border-r text-center text-xs font-mono font-medium text-blue-600">{m.total.toLocaleString('pt-BR', { maximumFractionDigits: 4 })}</td>
+          <td className="p-2 border-r text-center text-xs font-mono">{m.parcial.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+          <td className="p-2 border-r text-center text-xs font-mono font-medium text-blue-600">{m.total.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
           <td colSpan={2} className="border-r"></td>
           <td className="p-1 text-center">
             <Button variant="ghost" size="sm" className="h-6 w-6 p-0 text-destructive hover:text-destructive" onClick={()=>removeMem(m.id)}><Trash2 className="size-3" /></Button>
