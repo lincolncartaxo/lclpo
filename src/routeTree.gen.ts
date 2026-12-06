@@ -22,6 +22,7 @@ import { Route as AuthenticatedCotacoesRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedPlanosRouteImport } from './routes/_authenticated/planos'
 import { Route as AuthenticatedTeamRouteImport } from './routes/_authenticated/team'
+import { Route as OrcamentoPublicoTokenRouteImport } from './routes/orcamento-publico.$token'
 import { Route as AuthenticatedOrcamentoIdRouteImport } from './routes/_authenticated/orcamento.$id'
 import { Route as ApiPublicHealthRouteImport } from './routes/api/public/health'
 import { Route as ApiPublicStripeWebhookRouteImport } from './routes/api/public/stripe-webhook'
@@ -90,6 +91,11 @@ const AuthenticatedTeamRoute = AuthenticatedTeamRouteImport.update({
   path: '/team',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const OrcamentoPublicoTokenRoute = OrcamentoPublicoTokenRouteImport.update({
+  id: '/orcamento-publico/$token',
+  path: '/orcamento-publico/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedOrcamentoIdRoute =
   AuthenticatedOrcamentoIdRouteImport.update({
     id: '/orcamento/$id',
@@ -120,6 +126,7 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/planos': typeof AuthenticatedPlanosRoute
   '/team': typeof AuthenticatedTeamRoute
+  '/orcamento-publico/$token': typeof OrcamentoPublicoTokenRoute
   '/orcamento/$id': typeof AuthenticatedOrcamentoIdRoute
   '/api/public/health': typeof ApiPublicHealthRoute
   '/api/public/stripe-webhook': typeof ApiPublicStripeWebhookRoute
@@ -137,6 +144,7 @@ export interface FileRoutesByTo {
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/planos': typeof AuthenticatedPlanosRoute
   '/team': typeof AuthenticatedTeamRoute
+  '/orcamento-publico/$token': typeof OrcamentoPublicoTokenRoute
   '/orcamento/$id': typeof AuthenticatedOrcamentoIdRoute
   '/api/public/health': typeof ApiPublicHealthRoute
   '/api/public/stripe-webhook': typeof ApiPublicStripeWebhookRoute
@@ -156,6 +164,7 @@ export interface FileRoutesById {
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/planos': typeof AuthenticatedPlanosRoute
   '/_authenticated/team': typeof AuthenticatedTeamRoute
+  '/orcamento-publico/$token': typeof OrcamentoPublicoTokenRoute
   '/_authenticated/orcamento/$id': typeof AuthenticatedOrcamentoIdRoute
   '/api/public/health': typeof ApiPublicHealthRoute
   '/api/public/stripe-webhook': typeof ApiPublicStripeWebhookRoute
@@ -175,6 +184,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/planos'
     | '/team'
+    | '/orcamento-publico/$token'
     | '/orcamento/$id'
     | '/api/public/health'
     | '/api/public/stripe-webhook'
@@ -192,6 +202,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/planos'
     | '/team'
+    | '/orcamento-publico/$token'
     | '/orcamento/$id'
     | '/api/public/health'
     | '/api/public/stripe-webhook'
@@ -210,6 +221,7 @@ export interface FileRouteTypes {
     | '/_authenticated/dashboard'
     | '/_authenticated/planos'
     | '/_authenticated/team'
+    | '/orcamento-publico/$token'
     | '/_authenticated/orcamento/$id'
     | '/api/public/health'
     | '/api/public/stripe-webhook'
@@ -223,6 +235,7 @@ export interface RootRouteChildren {
   PrivacidadeRoute: typeof PrivacidadeRoute
   SuporteRoute: typeof SuporteRoute
   TermosRoute: typeof TermosRoute
+  OrcamentoPublicoTokenRoute: typeof OrcamentoPublicoTokenRoute
   ApiPublicHealthRoute: typeof ApiPublicHealthRoute
   ApiPublicStripeWebhookRoute: typeof ApiPublicStripeWebhookRoute
 }
@@ -320,6 +333,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedTeamRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/orcamento-publico/$token': {
+      id: '/orcamento-publico/$token'
+      path: '/orcamento-publico/$token'
+      fullPath: '/orcamento-publico/$token'
+      preLoaderRoute: typeof OrcamentoPublicoTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/orcamento/$id': {
       id: '/_authenticated/orcamento/$id'
       path: '/orcamento/$id'
@@ -376,6 +396,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacidadeRoute: PrivacidadeRoute,
   SuporteRoute: SuporteRoute,
   TermosRoute: TermosRoute,
+  OrcamentoPublicoTokenRoute: OrcamentoPublicoTokenRoute,
   ApiPublicHealthRoute: ApiPublicHealthRoute,
   ApiPublicStripeWebhookRoute: ApiPublicStripeWebhookRoute,
 }

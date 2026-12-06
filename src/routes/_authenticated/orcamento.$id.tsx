@@ -1,4 +1,5 @@
 import { ShareDialog } from "@/components/ShareDialog";
+import { PublicShareDialog } from "@/components/PublicShareDialog";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -243,6 +244,7 @@ function Editor() {
   };
 
   const [shareOpen, setShareOpen] = useState(false);
+  const [publicShareOpen, setPublicShareOpen] = useState(false);
   const load = useCallback(async () => {
     setLoading(true);
     const { data: o } = await supabase.from("orcamentos").select("*").eq("id", id).single();
@@ -271,7 +273,9 @@ function Editor() {
             <p className="text-xs text-muted-foreground">{orc.municipio || "—"} · {orc.orgao || "—"}</p>
           </div>
           <Button variant="outline" size="sm" onClick={() => setShareOpen(true)}>Compartilhar</Button>
+          <Button variant="outline" size="sm" onClick={() => setPublicShareOpen(true)}>Link público</Button>
           <ShareDialog target={shareOpen ? { kind: "orcamento", id, label: orc.nome } : null} onClose={() => setShareOpen(false)} />
+          <PublicShareDialog orcamentoId={id} label={orc.nome} open={publicShareOpen} onClose={() => setPublicShareOpen(false)} />
           <div className="text-right">
             <div className="text-xs text-muted-foreground">Total c/ BDI</div>
             <div className="text-lg font-semibold">{fmtBRL(totalComBdi)}</div>
