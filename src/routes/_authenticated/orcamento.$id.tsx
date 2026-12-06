@@ -301,7 +301,7 @@ function Editor() {
           <TabsContent value="encargos"><EncargosTab orc={orc} onSaved={load} /></TabsContent>
           <TabsContent value="bdi"><BdiTab orc={orc} onSaved={load} /></TabsContent>
           <TabsContent value="memoria"><MemoriaTab orcId={id} items={items} onItemUpdated={(itemId: string, patch: Partial<Item>) => setItems(current => current.map(item => item.id === itemId ? { ...item, ...patch } : item))} /></TabsContent>
-          <TabsContent value="abc"><CurvaABCTab orcId={id} items={items} bdiPct={Number(orc.bdi_pct)} /></TabsContent>
+          <TabsContent value="abc"><CurvaABCTab orcId={id} items={items} bdiPct={Number(orc.bdi_pct)} bdis={bdis} /></TabsContent>
           <TabsContent value="planilha"><PlanilhaTab orcId={id} items={items} reload={load} onItemUpdated={(itemId, patch) => setItems(current => current.map(item => item.id === itemId ? { ...item, ...patch } : item))} bdiPct={Number(orc.bdi_pct)} regime={orc.regime ?? "nao_desonerado"} uf={priceUfOf(orc)} refPrecos={orc.ref_precos ?? null} /></TabsContent>
           <TabsContent value="resumo"><ResumoTab orcId={id} items={items} subtotal={subtotal} totalEncargos={totalEncargos} totalComBdi={totalComBdi} orc={orc} /></TabsContent>
           <TabsContent value="cronograma"><CronogramaTab orcId={id} items={items} totalComBdi={totalComBdi} orc={orc} onSaved={load} /></TabsContent>
@@ -1982,7 +1982,8 @@ function RelatorioTab({ orc, orcId, items, bdis = [], subtotal, totalEncargos, t
       });
 
       const list = Array.from(map.values()).map((i: any) => {
-        const precoCBdi = i.preco_unitario * (1+bdiPct);
+        const itemBdiPct = Number(bdis.find((bdi: BdiProfile) => bdi.id === i.bdi_id)?.bdi_pct ?? bdiPct);
+        const precoCBdi = i.preco_unitario * (1+itemBdiPct);
         const total = i.quantidade * precoCBdi;
         return { ...i, precoCBdi, total };
       });
@@ -3175,16 +3176,14 @@ const hexToRgb = (hex: string): [number, number, number] => [
   parseInt(hex.slice(4, 6), 16),
 ];
 
-function CurvaABCTab({ orcId, items, bdiPct }: any) {
-  const bdiMult = 1 + bdiPct;
-
+function CurvaABCTab({ orcId, items, bdiPct, bdis = [] }: any) {
   const { abcItems, totalGeral } = useMemo(() => {
     // 1. Agrupar itens idênticos (mesmo código ou mesma descrição) para não repetir
     const map = new Map<string, any>();
     
     items.filter((i: any) => i.quantidade > 0 && i.preco_unitario > 0).forEach((i: any) => {
       // Usa o código se tiver, senão usa a descrição como chave de agrupamento
-      const key = (i.codigo || i.descricao).trim().toUpperCase();
+      const key = `${(i.codigo || i.descricao).trim().toUpperCase()}|${i.bdi_id || "__default__"}`;
       
       if (map.has(key)) {
         const existing = map.get(key);
@@ -3196,7 +3195,8 @@ function CurvaABCTab({ orcId, items, bdiPct }: any) {
 
     // 2. Calcular totais com BDI
     const list = Array.from(map.values()).map((i: any) => {
-      const precoCBdi = i.preco_unitario * bdiMult;
+      const itemBdiPct = Number(bdis.find((bdi: BdiProfile) => bdi.id === i.bdi_id)?.bdi_pct ?? bdiPct);
+      const precoCBdi = i.preco_unitario * (1 + itemBdiPct);
       const total = i.quantidade * precoCBdi;
       return { ...i, precoCBdi, total };
     });
@@ -3215,7 +3215,7 @@ function CurvaABCTab({ orcId, items, bdiPct }: any) {
     });
 
     return { abcItems: abc, totalGeral: totalOrcamento };
-  }, [items, bdiMult]);
+  }, [items, bdiPct, bdis]);
 
   if (abcItems.length === 0) {
     return <div className="mt-4 p-8 text-center text-muted-foreground border border-dashed rounded-lg">Adicione itens na Planilha Orçamentária para gerar a Curva ABC.</div>;
