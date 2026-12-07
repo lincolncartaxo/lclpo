@@ -23,6 +23,7 @@ const UFS = ["AC","AL","AM","AP","BA","CE","DF","ES","GO","MA","MG","MS","MT","P
 const FONTES = ["SINAPI", "DER", "SICRO3", "SBC", "ORSE", "PRÓPRIA", "Outras"];
 const PAGE_SIZE = 10;
 const PROPRIA = "PRÓPRIA";
+const propriaCostCache = new Map<string, any>();
 const isPropriaFonte = (fonte: unknown) => {
   const value = String(fonte ?? "").toUpperCase();
   return value === PROPRIA || value === "PROPRIA";
@@ -49,7 +50,6 @@ function Filtros({
         <Select value={uf} onValueChange={setUf}>
           <SelectTrigger className="w-28"><SelectValue placeholder="UF" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="__all">Todos</SelectItem>
             {UFS.map(u => <SelectItem key={u} value={u}>{u}</SelectItem>)}
           </SelectContent>
         </Select>
@@ -73,11 +73,11 @@ function Filtros({
 }
 
 function Bases() {
-  const [uf, setUf] = useState<string>("__all");
+  const [uf, setUf] = useState<string>("PB");
   const [mes, setMes] = useState<string>("");
   const [fonte, setFonte] = useState<string>("__all");
   const [reloadKey, setReloadKey] = useState(0);
-  const bump = () => setReloadKey(k => k + 1);
+  const bump = () => { propriaCostCache.clear(); setReloadKey(k => k + 1); };
 
   return (
     <div className="p-8">
@@ -130,18 +130,57 @@ function usePaged<T = any>(
           if (!cancelled) { setRows([]); setCount(0); }
           return;
         }
+        const catalogRows = (ownRows ?? []).map((r: any) => ({
+          id: `${r.fonte}:${r.codigo}`,
+          codigo: r.codigo,
+          fonte: r.fonte,
+          uf: null,
+          mes_ref: null,
+          descricao: r.descricao,
+          unidade: r.unidade,
+          preco_desonerado: null,
+          preco_nao_desonerado: null,
+          custo_desonerado: null,
+          custo_nao_desonerado: null,
+          calculationPending: true,
+          calculationError: null,
+        }));
+        // Mostra o catálogo assim que a primeira consulta termina. O preço
+        // chega em seguida, sem deixar a tabela vazia durante a RPC recursiva.
+        if (!cancelled) {
+          setRows(catalogRows as any);
+          setCount(ownCount ?? 0);
+        }
         const effectiveUf = uf === '__all' ? 'PB' : uf;
         const effectiveMes = toMesRef(mes || '');
-        const { data: batchCosts, error: batchError } = await (supabase as any).rpc('calcular_custos_composicoes_lote', {
-          p_itens: (ownRows ?? []).map((r: any) => ({ fonte: r.fonte, codigo: r.codigo })),
-          p_uf: effectiveUf,
-          p_mes_ref: effectiveMes,
-        });
+        const cacheKey = (r: any) => `${r.fonte}|${r.codigo}|${effectiveUf}|${effectiveMes}`;
+        const cachedCosts = (ownRows ?? []).map((r: any) => propriaCostCache.get(cacheKey(r))).filter(Boolean);
+        const missingRows = (ownRows ?? []).filter((r: any) => !propriaCostCache.has(cacheKey(r)));
+        let batchCosts = cachedCosts;
+        let batchError: any = null;
+        if (missingRows.length > 0) {
+          const result = await (supabase as any).rpc('calcular_custos_composicoes_lote', {
+            p_itens: missingRows.map((r: any) => ({ fonte: r.fonte, codigo: r.codigo })),
+            p_uf: effectiveUf,
+            p_mes_ref: effectiveMes,
+          });
+          batchError = result.error;
+          if (!batchError) {
+            (result.data ?? []).forEach((cost: any) => {
+              const row = missingRows.find((r: any) => String(r.codigo) === String(cost.codigo) && String(r.fonte) === String(cost.fonte));
+              if (row) propriaCostCache.set(cacheKey(row), cost);
+            });
+            batchCosts = [...cachedCosts, ...(result.data ?? [])];
+          }
+        }
         if (batchError) {
           if (!cancelled) {
             toast.error(`Erro ao calcular composições próprias: ${batchError.message}`);
-            setRows([]);
-            setCount(0);
+            setRows(catalogRows.map((row: any) => ({
+              ...row,
+              calculationPending: false,
+              calculationError: batchError.message,
+            })) as any);
           }
           return;
         }
@@ -161,6 +200,7 @@ function usePaged<T = any>(
             preco_nao_desonerado: calculationError ? null : Number(cost.custo_nao_desonerado ?? 0),
             custo_desonerado: calculationError ? null : Number(cost.custo_desonerado ?? 0),
             custo_nao_desonerado: calculationError ? null : Number(cost.custo_nao_desonerado ?? 0),
+            calculationPending: false,
             calculationError,
           };
         });
@@ -345,6 +385,7 @@ function CompList({ uf, mes, fonte, reloadKey, onReload }: { uf: string; mes: st
             const c = computed[r.id];
             const d = (c?.deson ?? Number(r.custo_desonerado)) || 0;
             const n = (c?.nao_deson ?? Number(r.custo_nao_desonerado)) || 0;
+            const pending = Boolean(r.calculationPending);
             return (
               <tr key={i} className="hover:bg-muted/30">
                 <td>{r.fonte}</td><td>{r.uf ?? effUf}</td><td>{fmtMes(r.mes_ref ?? (mes ? toMesRef(mes) : latestMes[r.fonte]))}</td>
@@ -354,8 +395,8 @@ function CompList({ uf, mes, fonte, reloadKey, onReload }: { uf: string; mes: st
                   </button>
                 </td>
                 <td>{r.descricao}</td><td>{r.unidade}</td>
-                <td className={`num ${r.calculationError ? "text-destructive" : ""}`}>{r.calculationError ? "—" : fmtBRL(d)}</td>
-                <td className={`num ${r.calculationError ? "text-destructive" : ""}`}>{r.calculationError ? "—" : fmtBRL(n)}</td>
+                <td className={`num ${r.calculationError ? "text-destructive" : ""}`}>{pending ? "Calculando…" : r.calculationError ? "—" : fmtBRL(d)}</td>
+                <td className={`num ${r.calculationError ? "text-destructive" : ""}`}>{pending ? "Calculando…" : r.calculationError ? "—" : fmtBRL(n)}</td>
                 <td className="text-right">
                   {isPropriaFonte(r.fonte) && (
                     <div className="flex justify-end gap-2">
