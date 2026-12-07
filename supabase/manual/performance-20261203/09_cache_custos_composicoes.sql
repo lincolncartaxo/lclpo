@@ -167,7 +167,8 @@ BEGIN
         AND c.fonte = v_item.fonte
         AND c.codigo = v_item.codigo
         AND c.uf = v_uf
-        AND c.mes_ref = v_mes;
+        AND c.mes_ref = v_mes
+        AND c.erro IS NULL;
 
       IF FOUND THEN
         custo_desonerado := v_cached.custo_desonerado;
@@ -195,20 +196,22 @@ BEGIN
       erro_sqlstate := v_erro_sqlstate;
     END;
 
-    IF v_can_cache THEN
+    -- Não persistir erros. Falhas de cotação, permissão ou dados incompletos
+    -- devem ser reavaliadas na próxima chamada, sem ficarem presas no cache.
+    IF v_can_cache AND erro IS NULL THEN
       INSERT INTO public.catalogo_composicoes_custos_cache (
         organization_id, fonte, codigo, uf, mes_ref,
-        custo_desonerado, custo_nao_desonerado, erro, erro_sqlstate, calculado_em
+        custo_desonerado, custo_nao_desonerado, calculado_em
       ) VALUES (
         v_org, v_item.fonte, v_item.codigo, v_uf, v_mes,
-        custo_desonerado, custo_nao_desonerado, erro, erro_sqlstate, now()
+        custo_desonerado, custo_nao_desonerado, now()
       )
       ON CONFLICT (organization_id, fonte, codigo, uf, mes_ref)
       DO UPDATE SET
         custo_desonerado = EXCLUDED.custo_desonerado,
         custo_nao_desonerado = EXCLUDED.custo_nao_desonerado,
-        erro = EXCLUDED.erro,
-        erro_sqlstate = EXCLUDED.erro_sqlstate,
+        erro = NULL,
+        erro_sqlstate = NULL,
         calculado_em = now();
     END IF;
 
