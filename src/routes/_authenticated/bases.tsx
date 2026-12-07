@@ -23,7 +23,8 @@ const UFS = ["AC","AL","AM","AP","BA","CE","DF","ES","GO","MA","MG","MS","MT","P
 const FONTES = ["SINAPI", "DER", "SICRO3", "SBC", "ORSE", "PRÓPRIA", "Outras"];
 const PAGE_SIZE = 10;
 const PROPRIA = "PRÓPRIA";
-const propriaCostCache = new Map<string, any>();
+const PROPRIA_CACHE_TTL_MS = 5 * 60 * 1000;
+const propriaCostCache = new Map<string, { cost: any; expiresAt: number }>();
 const isPropriaFonte = (fonte: unknown) => {
   const value = String(fonte ?? "").toUpperCase();
   return value === PROPRIA || value === "PROPRIA";
@@ -78,6 +79,12 @@ function Bases() {
   const [fonte, setFonte] = useState<string>("__all");
   const [reloadKey, setReloadKey] = useState(0);
   const bump = () => { propriaCostCache.clear(); setReloadKey(k => k + 1); };
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(() => {
+      propriaCostCache.clear();
+    });
+    return () => subscription.unsubscribe();
+  }, []);
 
   return (
     <div className="p-8">
@@ -153,9 +160,18 @@ function usePaged<T = any>(
         }
         const effectiveUf = uf === '__all' ? 'PB' : uf;
         const effectiveMes = toMesRef(mes || '');
-        const cacheKey = (r: any) => `${r.fonte}|${r.codigo}|${effectiveUf}|${effectiveMes}`;
-        const cachedCosts = (ownRows ?? []).map((r: any) => propriaCostCache.get(cacheKey(r))).filter(Boolean);
-        const missingRows = (ownRows ?? []).filter((r: any) => !propriaCostCache.has(cacheKey(r)));
+        const cacheKey = (r: any) => `${r.organization_id ?? "org"}|${r.fonte}|${r.codigo}|${effectiveUf}|${effectiveMes}`;
+        const readCached = (r: any) => {
+          const key = cacheKey(r);
+          const entry = propriaCostCache.get(key);
+          if (!entry || entry.expiresAt <= Date.now()) {
+            if (entry) propriaCostCache.delete(key);
+            return null;
+          }
+          return entry.cost;
+        };
+        const cachedCosts = (ownRows ?? []).map(readCached).filter(Boolean);
+        const missingRows = (ownRows ?? []).filter((r: any) => !readCached(r));
         let batchCosts = cachedCosts;
         let batchError: any = null;
         if (missingRows.length > 0) {
@@ -168,7 +184,10 @@ function usePaged<T = any>(
           if (!batchError) {
             (result.data ?? []).forEach((cost: any) => {
               const row = missingRows.find((r: any) => String(r.codigo) === String(cost.codigo) && String(r.fonte) === String(cost.fonte));
-              if (row) propriaCostCache.set(cacheKey(row), cost);
+              if (row && !cost.erro) propriaCostCache.set(cacheKey(row), {
+                cost,
+                expiresAt: Date.now() + PROPRIA_CACHE_TTL_MS,
+              });
             });
             batchCosts = [...cachedCosts, ...(result.data ?? [])];
           }

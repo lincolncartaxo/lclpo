@@ -24,7 +24,7 @@ Estes arquivos **não devem ser executados em conjunto** e não são uma migrati
 15. Execute `08_diagnostico_rpc_cache.sql` e salve o plano da RPC antes do cache.
 16. Execute `09_cache_custos_composicoes.sql` somente depois de revisar o plano.
 17. Repita o diagnóstico 08, compare o tempo e valide invalidação após alteração
-    de composição e cotação antes de considerar o cache ativo em produção.
+    de composição, cotação e proposta antes de considerar o cache ativo em produção.
 
 ## Importante
 
@@ -44,8 +44,10 @@ Estes arquivos **não devem ser executados em conjunto** e não são uma migrati
   antes e depois do cache para comparar o tempo real no banco.
 - O arquivo `09_cache_custos_composicoes.sql` cria cache apenas para composições próprias
   da organização atual, com RLS e invalidação por alteração de composição ou cotação.
-  A atualização das bases referenciais deve ser seguida por nova execução do diagnóstico
-  e, se necessário, limpeza manual do cache da organização.
+  A versão atual também invalida por alteração em `cotacao_propostas` e restringe os
+  gatilhos de itens às fontes `PRÓPRIA`/`PROPRIA`. Mês vazio, que significa “mais recente”,
+  nunca é persistido no cache. A atualização das bases referenciais deve ser seguida por
+  nova execução do diagnóstico e, se necessário, limpeza manual do cache da organização.
 - Os arquivos `pnpm-lock.yaml` e `pnpm-workspace.yaml` não fazem parte desta alteração.
 
 ## Reversão

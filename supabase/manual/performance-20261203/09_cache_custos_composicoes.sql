@@ -48,6 +48,12 @@ BEGIN
     v_org := COALESCE(NEW.organization_id, OLD.organization_id);
   ELSIF TG_TABLE_NAME = 'cotacoes_empresa' THEN
     v_org := COALESCE(NEW.organization_id, OLD.organization_id);
+  ELSIF TG_TABLE_NAME = 'cotacao_propostas' THEN
+    SELECT c.organization_id
+      INTO v_org
+    FROM public.cotacoes_empresa c
+    WHERE c.id = COALESCE(NEW.cotacao_id, OLD.cotacao_id)
+    LIMIT 1;
   ELSE
     SELECT c.organization_id
       INTO v_org
@@ -77,14 +83,31 @@ FOR EACH ROW EXECUTE FUNCTION public.invalidar_cache_custos_composicoes();
 
 DROP TRIGGER IF EXISTS invalidar_cache_custos_itens
   ON public.catalogo_composicao_itens;
-CREATE TRIGGER invalidar_cache_custos_itens
-AFTER INSERT OR UPDATE OR DELETE ON public.catalogo_composicao_itens
-FOR EACH ROW EXECUTE FUNCTION public.invalidar_cache_custos_composicoes();
+DROP TRIGGER IF EXISTS invalidar_cache_custos_itens_insert_update
+  ON public.catalogo_composicao_itens;
+CREATE TRIGGER invalidar_cache_custos_itens_insert_update
+AFTER INSERT OR UPDATE ON public.catalogo_composicao_itens
+FOR EACH ROW
+WHEN (NEW.fonte IN ('PRÓPRIA', 'PROPRIA'))
+EXECUTE FUNCTION public.invalidar_cache_custos_composicoes();
+DROP TRIGGER IF EXISTS invalidar_cache_custos_itens_delete
+  ON public.catalogo_composicao_itens;
+CREATE TRIGGER invalidar_cache_custos_itens_delete
+AFTER DELETE ON public.catalogo_composicao_itens
+FOR EACH ROW
+WHEN (OLD.fonte IN ('PRÓPRIA', 'PROPRIA'))
+EXECUTE FUNCTION public.invalidar_cache_custos_composicoes();
 
 DROP TRIGGER IF EXISTS invalidar_cache_custos_cotacoes
   ON public.cotacoes_empresa;
 CREATE TRIGGER invalidar_cache_custos_cotacoes
 AFTER INSERT OR UPDATE OR DELETE ON public.cotacoes_empresa
+FOR EACH ROW EXECUTE FUNCTION public.invalidar_cache_custos_composicoes();
+
+DROP TRIGGER IF EXISTS invalidar_cache_custos_propostas
+  ON public.cotacao_propostas;
+CREATE TRIGGER invalidar_cache_custos_propostas
+AFTER INSERT OR UPDATE OR DELETE ON public.cotacao_propostas
 FOR EACH ROW EXECUTE FUNCTION public.invalidar_cache_custos_composicoes();
 
 CREATE OR REPLACE FUNCTION public.calcular_custos_composicoes_lote(
@@ -157,7 +180,11 @@ BEGIN
       AND c.codigo = v_item.codigo
     LIMIT 1;
 
-    v_can_cache := v_org IS NOT NULL AND public.is_organization_member(v_org);
+    -- Mês vazio significa “último disponível” e pode mudar após uma importação.
+    -- Só persistimos resultados quando o mês foi explicitamente informado.
+    v_can_cache := v_org IS NOT NULL
+      AND v_mes <> ''
+      AND public.is_organization_member(v_org);
 
     IF v_can_cache THEN
       SELECT *
@@ -232,13 +259,16 @@ GRANT EXECUTE ON FUNCTION public.calcular_custos_composicoes_lote(jsonb, text, t
 --    organização foi invalidado e o preço foi recalculado.
 -- 4) Teste cotação vinculada, composição filha e tentativa de acesso com
 --    usuário de outra organização.
+-- 5) Altere o valor de uma cotacao_propostas e confirme a invalidação.
 
 -- Reversão da função (volta à versão sem cache):
 -- reaplique 03_rpc_lote_composicoes.sql.
 -- Reversão da tabela/objetos, somente se necessário e após confirmar que
 -- nenhuma outra função depende deles:
 -- DROP TRIGGER IF EXISTS invalidar_cache_custos_cotacoes ON public.cotacoes_empresa;
--- DROP TRIGGER IF EXISTS invalidar_cache_custos_itens ON public.catalogo_composicao_itens;
+-- DROP TRIGGER IF EXISTS invalidar_cache_custos_itens_insert_update ON public.catalogo_composicao_itens;
+-- DROP TRIGGER IF EXISTS invalidar_cache_custos_itens_delete ON public.catalogo_composicao_itens;
 -- DROP TRIGGER IF EXISTS invalidar_cache_custos_composicoes ON public.catalogo_composicoes;
+-- DROP TRIGGER IF EXISTS invalidar_cache_custos_propostas ON public.cotacao_propostas;
 -- DROP FUNCTION IF EXISTS public.invalidar_cache_custos_composicoes();
 -- DROP TABLE IF EXISTS public.catalogo_composicoes_custos_cache;
