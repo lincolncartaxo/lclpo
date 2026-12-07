@@ -8,7 +8,11 @@ import { FileDown, Printer, ShieldCheck } from "lucide-react";
 import { budgetItemTotal } from "@/lib/budget-calculations";
 
 export const Route = createFileRoute("/orcamento-publico/$token")({
-  head: () => ({ meta: [{ name: "robots", content: "noindex,nofollow" }, { title: "Visualização pública — LclPlan" }] }),
+  head: () => ({ meta: [
+    { name: "robots", content: "noindex,nofollow" },
+    { name: "referrer", content: "no-referrer" },
+    { title: "Visualização pública — LclPlan" },
+  ] }),
   component: PublicBudget,
 });
 
