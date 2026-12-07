@@ -21,10 +21,14 @@ Estes arquivos **não devem ser executados em conjunto** e não são uma migrati
 13. Execute `07_codigo_editavel_composicao.sql` para permitir a alteração transacional do
     código, mantendo atualizadas as referências da CPU e dos orçamentos.
 14. Teste edição de composição com código e cotação, cadastro de proposta e só depois publique o frontend.
+15. Execute `08_diagnostico_rpc_cache.sql` e salve o plano da RPC antes do cache.
+16. Execute `09_cache_custos_composicoes.sql` somente depois de revisar o plano.
+17. Repita o diagnóstico 08, compare o tempo e valide invalidação após alteração
+    de composição e cotação antes de considerar o cache ativo em produção.
 
 ## Importante
 
-- Não executar os oito arquivos de uma vez.
+- Não executar os dez arquivos de uma vez.
 - Não aplicar `02_trigger_anti_ciclo.sql` se o diagnóstico retornar ciclos existentes.
 - As RPCs em lote reduzem chamadas do frontend, mas ainda usam o cálculo recursivo atual; são uma etapa intermediária.
 - O frontend já consome `calcular_custos_composicoes_lote` na listagem de composições próprias e `obter_cpu_composicao_lote` na CPU. Portanto, não publique o frontend em um ambiente onde `03_rpc_lote_composicoes.sql` e `04_rpc_cpu_composicao.sql` ainda não tenham sido aplicados.
@@ -36,6 +40,12 @@ Estes arquivos **não devem ser executados em conjunto** e não são uma migrati
   novas propostas gravem unidade diferente da unidade cadastrada na cotação.
 - O arquivo `07_codigo_editavel_composicao.sql` exige que a composição anterior pertença
   à empresa do usuário e rejeita códigos próprios já existentes.
+- O arquivo `08_diagnostico_rpc_cache.sql` é somente diagnóstico e deve ser executado
+  antes e depois do cache para comparar o tempo real no banco.
+- O arquivo `09_cache_custos_composicoes.sql` cria cache apenas para composições próprias
+  da organização atual, com RLS e invalidação por alteração de composição ou cotação.
+  A atualização das bases referenciais deve ser seguida por nova execução do diagnóstico
+  e, se necessário, limpeza manual do cache da organização.
 - Os arquivos `pnpm-lock.yaml` e `pnpm-workspace.yaml` não fazem parte desta alteração.
 
 ## Reversão
