@@ -1,6 +1,8 @@
 -- Fase 3 — proteção contra ciclos, profundidade recursiva, organização canônica
 -- e buscas normalizadas por código.
 -- EXECUÇÃO MANUAL: aplique após 00_preflight_fase3.sql e revisão dos resultados.
+-- Aplique de forma coordenada com 11_correcao_auditoria_autorizacao_cache.sql
+-- (ou security/02_calculo_autorizado.sql); não deixe o wrapper antigo ativo.
 
 CREATE OR REPLACE FUNCTION public.normalizar_fonte_composicao(p_fonte text)
 RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = public AS $$
@@ -89,7 +91,7 @@ BEGIN
   LOOP
     IF v_item.cotacao_id IS NOT NULL
        OR upper(btrim(COALESCE(v_item.tipo_item, ''))) = 'COTACAO'
-       OR translate(upper(btrim(COALESCE(v_item.fonte_item, ''))), 'Ó', 'O') = 'COTACAO' THEN
+       OR translate(upper(btrim(COALESCE(v_item.fonte_item, ''))), 'ÓÇÃ', 'OCA') = 'COTACAO' THEN
       v_preco_item := public.calcular_cotacao(v_item.cotacao_id);
       v_custo := v_custo + COALESCE(v_preco_item, 0) * COALESCE(v_item.coeficiente, 0);
       CONTINUE;
@@ -230,6 +232,10 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE v_org uuid;
 BEGIN
   IF public.normalizar_fonte_composicao(NEW.fonte) <> 'PRÓPRIA' THEN RETURN NEW; END IF;
+  IF TG_OP = 'UPDATE'
+     AND NEW.organization_id IS NOT DISTINCT FROM OLD.organization_id THEN
+    RETURN NEW;
+  END IF;
   IF NEW.organization_id IS NULL AND auth.uid() IS NOT NULL THEN
     SELECT id_empresa INTO v_org FROM public.profiles WHERE id = auth.uid();
     NEW.organization_id := v_org;

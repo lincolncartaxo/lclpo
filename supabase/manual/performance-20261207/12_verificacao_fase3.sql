@@ -26,11 +26,16 @@ WHERE n.nspname = 'public'
     'pode_acessar_composicao_propria',
     'calcular_custo_composicao_recursivo',
     'calcular_custo_composicao',
-    'invalidar_cache_custos_base_referencial'
+    'invalidar_cache_custos_base_referencial',
+    'invalidar_cache_custos_composicoes',
+    'upsert_catalogo_composicoes_lote',
+    'upsert_catalogo_composicao_itens_lote'
   )
 ORDER BY p.proname, p.oid::regprocedure::text;
 
--- Confirma os triggers de ciclo, organização e invalidação referencial.
+-- Confirma os triggers que permanecem após o isolamento por organização.
+-- Os gatilhos globais de catalogo_composicoes e catalogo_insumos devem estar
+-- ausentes; a invalidação global ocorre apenas ao final das RPCs oficiais.
 SELECT c.relname AS tabela,
        t.tgname AS trigger_name,
        t.tgenabled,
@@ -43,9 +48,28 @@ WHERE n.nspname = 'public'
   AND t.tgname IN (
     'trg_validar_ciclo_composicao_propria',
     'trg_normalizar_organizacao_composicao',
-    'invalidar_cache_custos_base_referencial_insumos',
-    'invalidar_cache_custos_base_referencial_composicoes',
     'invalidar_cache_custos_base_referencial_precos_insumos',
     'invalidar_cache_custos_base_referencial_precos_composicoes'
   )
 ORDER BY tabela, trigger_name;
+
+-- Os dois gatilhos globais removidos por 13 não devem retornar linhas.
+SELECT c.relname AS tabela,
+       t.tgname AS trigger_name,
+       t.tgenabled
+FROM pg_trigger t
+JOIN pg_class c ON c.oid = t.tgrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public'
+  AND t.tgisinternal = false
+  AND t.tgname IN (
+    'invalidar_cache_custos_base_referencial_insumos',
+    'invalidar_cache_custos_base_referencial_composicoes'
+  )
+ORDER BY tabela, trigger_name;
+
+-- O índice abaixo fecha a colisão 1001/01001 depois que o preflight for limpo.
+SELECT indexname, indexdef
+FROM pg_indexes
+WHERE schemaname = 'public'
+  AND indexname = 'catalogo_composicoes_propria_codigo_norm_uk';

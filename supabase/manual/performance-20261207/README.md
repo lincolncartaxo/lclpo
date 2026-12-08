@@ -15,11 +15,11 @@ Esta fase endurece o cálculo de custos de composições e deve ser aplicada man
 ## Ordem de aplicação
 
 1. Execute `00_preflight_fase3.sql`. O resultado das consultas 1 a 4 deve ser revisado: duplicidades, organizações ausentes, órfãos e ciclos devem ser corrigidos antes de prosseguir.
-2. Execute `10_fase3_protecao_recursao_organizacao_ltrim.sql` uma única vez.
-3. Execute `11_correcao_auditoria_autorizacao_cache.sql` (ou `02_calculo_autorizado.sql` no pacote de segurança).
-4. Execute `13_correcao_isolamento_cache_importacoes.sql`. Este passo remove a limpeza global em edições normais, torna a invalidação por organização `SECURITY DEFINER` e invalida globalmente somente ao fim das RPCs de importação oficial.
-5. Execute `12_verificacao_fase3.sql`; a primeira consulta deve retornar exatamente seis índices e as consultas seguintes devem confirmar funções e triggers.
-6. Como usuário autenticado, teste: composição simples, composição filha, composição com cotação, código com zeros à esquerda, edição de composição e tentativa de ciclo. Teste também uma composição própria pública, do criador, de membro da organização, compartilhada e de usuário sem permissão.
+2. Aplique `10_fase3_protecao_recursao_organizacao_ltrim.sql` e `11_correcao_auditoria_autorizacao_cache.sql` (ou `02_calculo_autorizado.sql` no pacote de segurança) como uma mudança coordenada, sem deixar o cálculo protegido pela versão 10 sem o wrapper autorizado da versão 11/02.
+3. Execute `13_correcao_isolamento_cache_importacoes.sql`. Esta versão não substitui as RPCs de importação por versões antigas: preserva a limpeza de itens obsoletos, marcadores, vírgula decimal e validação de `tipo_item`, além de acrescentar a invalidação global ao final da carga.
+4. Depois de resolver os duplicados apontados pelo preflight, execute `14_indice_unico_composicoes_proprias.sql` fora do horário de uso. O script falha de propósito se ainda houver colisões após `ltrim(btrim(codigo), '0')`.
+5. Execute `12_verificacao_fase3.sql`; a primeira consulta deve retornar exatamente seis índices, a consulta dos gatilhos globais removidos deve retornar zero linhas e as demais devem confirmar funções, RPCs e gatilhos esperados.
+6. Como usuário autenticado, teste: composição simples, composição filha, composição com cotação, código com zeros à esquerda, edição sem troca de organização e tentativa de ciclo. Teste também uma composição própria pública, do criador, de membro da organização, compartilhada e de usuário sem permissão.
 7. Execute a RPC `calcular_custos_composicoes_lote` em dois regimes, repetindo uma chamada com mês explícito e outra com mês vazio para confirmar o cache.
 8. Reimporte/atualize uma linha de `precos_historicos_insumos` ou `precos_historicos_composicoes` e confirme que o cache da organização foi invalidado.
 9. Compare o plano da busca de um componente antes/depois; o plano esperado deve considerar os índices funcionais quando a consulta usar a forma normalizada.
@@ -56,7 +56,9 @@ A tentativa de inserir uma relação `A -> A` ou uma cadeia `A -> B -> A` deve f
 
 O helper recursivo não é executável por `authenticated`; somente o wrapper público existente permanece disponível. O wrapper chama `pode_acessar_composicao_propria`, que espelha a policy efetiva incluindo `access_mode = 'public'`, `created_by`, admin, organização e `composicao_shares`. Registros legados com `PROPRIA` são tratados logicamente, sem reescrita destrutiva.
 
-A padronização é lógica, não uma reescrita destrutiva dos códigos/fontes existentes. Isso evita quebrar chaves estrangeiras legadas. A fonte própria é comparada por `normalizar_fonte_composicao`, enquanto os valores gravados pelo fluxo oficial continuam sendo `PRÓPRIA`.
+A padronização é lógica, não uma reescrita destrutiva dos códigos/fontes existentes. Isso evita quebrar chaves estrangeiras legadas. A fonte própria é comparada por `normalizar_fonte_composicao`, enquanto os valores gravados pelo fluxo oficial continuam sendo `PRÓPRIA`. O índice único da migration 14 deve ser criado somente depois da resolução dos duplicados já existentes.
+
+As RPCs `upsert_catalogo_composicoes_lote(jsonb)` e `upsert_catalogo_composicao_itens_lote(jsonb)` devem ser conferidas com `pg_get_functiondef` no banco antes de qualquer reaplicação. A migration 13 foi escrita para preservar as definições de produção e somente acrescentar a limpeza global ao final.
 
 ## Reversão
 
