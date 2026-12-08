@@ -8,16 +8,21 @@ Esta fase endurece o cálculo de custos de composições e deve ser aplicada man
 - interromper cálculos com profundidade maior que 50 níveis, mesmo se uma estrutura legada escapar do trigger;
 - usar uma chave canônica de fonte (`PRÓPRIA`/`PROPRIA`) e exigir `organization_id` em novos registros próprios;
 - acelerar comparações que ignoram zeros à esquerda com índices funcionais baseados em `ltrim(btrim(código), '0')`;
-- manter a assinatura pública usada pelo frontend e pela RPC em lote.
+- manter a assinatura pública usada pelo frontend e pela RPC em lote;
+- autorizar composição própria por acesso público, criador, admin, organização ou compartilhamento;
+- invalidar o cache quando uma base referencial ou histórico de preços for reimportado.
 
 ## Ordem de aplicação
 
 1. Execute `00_preflight_fase3.sql`. O resultado das consultas 1 a 4 deve ser revisado: duplicidades, organizações ausentes, órfãos e ciclos devem ser corrigidos antes de prosseguir.
 2. Execute `10_fase3_protecao_recursao_organizacao_ltrim.sql` uma única vez.
-3. Repita as consultas de verificação abaixo e confirme que os índices funcionais aparecem em `pg_indexes`.
-4. Como usuário autenticado, teste: composição simples, composição filha, composição com cotação, código com zeros à esquerda, edição de composição e tentativa de ciclo.
-5. Execute a RPC `calcular_custos_composicoes_lote` em dois regimes, repetindo uma chamada com mês explícito para confirmar que o cache da Fase 2 continua funcionando.
-6. Compare o plano da busca de um componente antes/depois; o plano esperado deve considerar os índices funcionais quando a consulta usar a forma normalizada.
+3. Execute `11_correcao_auditoria_autorizacao_cache.sql` (ou `02_calculo_autorizado.sql` no pacote de segurança).
+4. Execute `13_correcao_isolamento_cache_importacoes.sql`. Este passo remove a limpeza global em edições normais, torna a invalidação por organização `SECURITY DEFINER` e invalida globalmente somente ao fim das RPCs de importação oficial.
+5. Execute `12_verificacao_fase3.sql`; a primeira consulta deve retornar exatamente seis índices e as consultas seguintes devem confirmar funções e triggers.
+6. Como usuário autenticado, teste: composição simples, composição filha, composição com cotação, código com zeros à esquerda, edição de composição e tentativa de ciclo. Teste também uma composição própria pública, do criador, de membro da organização, compartilhada e de usuário sem permissão.
+7. Execute a RPC `calcular_custos_composicoes_lote` em dois regimes, repetindo uma chamada com mês explícito e outra com mês vazio para confirmar o cache.
+8. Reimporte/atualize uma linha de `precos_historicos_insumos` ou `precos_historicos_composicoes` e confirme que o cache da organização foi invalidado.
+9. Compare o plano da busca de um componente antes/depois; o plano esperado deve considerar os índices funcionais quando a consulta usar a forma normalizada.
 
 ## Verificações rápidas
 
@@ -30,16 +35,29 @@ ORDER BY indexname;
 
 SELECT public.calcular_custo_composicao('PRÓPRIA', '<codigo>', 'PB', '2026-06', 'desonerado');
 SELECT public.calcular_custo_composicao('PRÓPRIA', '<codigo>', 'PB', '2026-06', 'nao_desonerado');
+
+SELECT indexname, indexdef
+FROM pg_indexes
+WHERE schemaname = 'public'
+  AND indexname IN (
+    'catalogo_composicao_itens_parent_ltrim_idx',
+    'catalogo_composicao_itens_child_ltrim_idx',
+    'catalogo_composicoes_codigo_ltrim_idx',
+    'catalogo_insumos_codigo_ltrim_fonte_idx',
+    'precos_historicos_insumos_codigo_ltrim_lookup_idx',
+    'precos_historicos_composicoes_codigo_ltrim_lookup_idx'
+  )
+ORDER BY indexname;
 ```
 
 A tentativa de inserir uma relação `A -> A` ou uma cadeia `A -> B -> A` deve falhar com SQLSTATE `22023`. Uma cadeia com mais de 50 níveis também deve falhar com `22023` no cálculo. Falhas de cotação e dados ausentes continuam sendo tratadas pela RPC de lote conforme a Fase 2; não são persistidas como cache válido.
 
 ## Observações de segurança e compatibilidade
 
-O helper recursivo não é executável por `authenticated`; somente o wrapper público existente permanece disponível. O trigger de organização preenche `organization_id` quando houver usuário autenticado e perfil correspondente, e rejeita novos registros próprios sem organização. Registros legados sem organização são reportados pelo preflight e não são alterados automaticamente.
+O helper recursivo não é executável por `authenticated`; somente o wrapper público existente permanece disponível. O wrapper chama `pode_acessar_composicao_propria`, que espelha a policy efetiva incluindo `access_mode = 'public'`, `created_by`, admin, organização e `composicao_shares`. Registros legados com `PROPRIA` são tratados logicamente, sem reescrita destrutiva.
 
 A padronização é lógica, não uma reescrita destrutiva dos códigos/fontes existentes. Isso evita quebrar chaves estrangeiras legadas. A fonte própria é comparada por `normalizar_fonte_composicao`, enquanto os valores gravados pelo fluxo oficial continuam sendo `PRÓPRIA`.
 
 ## Reversão
 
-Para desfazer somente a parte de índices, use os `DROP INDEX` comentados no final de `10_fase3_protecao_recursao_organizacao_ltrim.sql`. Para retornar ao cálculo anterior, reaplique a função de cálculo da Fase 2/arquivo `05_fix_timeout_salvamento_composicao.sql` e remova os triggers `trg_validar_ciclo_composicao_propria`, `trg_normalizar_organizacao_composicao` e as funções específicas da Fase 3 somente após confirmar que não há dependências.
+Para desfazer somente a parte de índices, use os `DROP INDEX` comentados no final de `10_fase3_protecao_recursao_organizacao_ltrim.sql`. Para retornar ao cálculo anterior, reaplique a função de cálculo da Fase 2/arquivo `05_fix_timeout_salvamento_composicao.sql` e remova os objetos do script `11` somente após confirmar que não há dependências.

@@ -180,10 +180,10 @@ BEGIN
       AND c.codigo = v_item.codigo
     LIMIT 1;
 
-    -- Mês vazio significa “último disponível” e pode mudar após uma importação.
-    -- Só persistimos resultados quando o mês foi explicitamente informado.
+    -- Mês vazio significa “último disponível”. A Fase 3 corrige a
+    -- invalidação após reimportação, portanto este resultado também pode ser
+    -- persistido e reaproveitado com segurança.
     v_can_cache := v_org IS NOT NULL
-      AND v_mes <> ''
       AND public.is_organization_member(v_org);
 
     IF v_can_cache THEN
