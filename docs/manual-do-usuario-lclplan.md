@@ -1,9 +1,9 @@
 # Manual do Usuário — LclPlan
 
-**Versão do manual:** 1.0
+**Versão do manual:** 1.1
 **Aplicação:** LclPlan — planejamento, orçamento e acompanhamento de obras
 **Idioma:** Português brasileiro
-**Data:** 08 de dezembro de 2026
+**Data:** 14 de dezembro de 2026
 
 ---
 
@@ -403,6 +403,8 @@ Selecione pelo menos uma seção antes de exportar.
 
 O PDF é indicado para impressão, conferência e envio.
 
+Mantenha o PDF exportado em um local controlado pela empresa. O arquivo baixado é a cópia de entrega e não deve ser considerado substituto de um procedimento próprio de backup.
+
 ### 10.3 Exportar XLSX
 
 1. Selecione as seções.
@@ -411,6 +413,8 @@ O PDF é indicado para impressão, conferência e envio.
 4. Confira fórmulas, casas decimais, percentuais e formatação.
 
 O XLSX é indicado para análises, filtros e ajustes posteriores.
+
+Mantenha também o XLSX junto ao PDF, com o nome da obra, data-base, revisão e data da exportação. Guarde as cópias na política de armazenamento e backup da empresa.
 
 ### 10.4 Transferegov — PLE e BM
 
@@ -429,9 +433,10 @@ Para gerar o arquivo:
 4. Corrija todos os erros apresentados pela validação.
 5. Gere o JSON.
 6. Revise o conteúdo antes do envio.
-7. Use o comando de envio somente após conferir os dados no portal de destino.
+7. Confirme que existem credenciais válidas e autorização de acesso ao Transferegov.
+8. Use o comando de envio somente após conferir os dados no portal de destino.
 
-O sistema valida, entre outros pontos, etapas, percentuais mensais e campos obrigatórios da proposta.
+O sistema valida, entre outros pontos, etapas, percentuais mensais e campos obrigatórios da proposta. A geração do JSON e a disponibilidade do comando de envio não substituem credenciais válidas, autorização no Transferegov ou a conferência do protocolo no portal de destino.
 
 ### 10.5 Compartilhamento público
 
@@ -657,7 +662,8 @@ Depois de uma importação, confira fonte, UF, mês, quantidade de registros e a
 11. Revise composições próprias compartilhadas após mudanças de preço.
 12. Use o mês explicitamente selecionado em documentos oficiais.
 13. Faça uma conferência por amostragem dos preços unitários e das CPUs.
-14. Antes de enviar ao Transferegov, corrija todos os erros da validação.
+14. Antes de enviar ao Transferegov, confirme as credenciais válidas e corrija todos os erros da validação.
+15. Guarde o PDF, o XLSX, o JSON enviado e o protocolo/retorno do portal conforme a política de backup da empresa.
 
 ---
 
@@ -745,6 +751,8 @@ Alguns itens podem não possuir preço na nova referência. O sistema sinaliza o
 - [ ] XLSX exportado e revisado.
 - [ ] Relatórios necessários selecionados.
 - [ ] Dados PLE/BM validados, se aplicável.
+- [ ] Credenciais e autorização do Transferegov conferidas, se aplicável.
+- [ ] PDF, XLSX, JSON e protocolo/retorno arquivados pela empresa, se aplicável.
 - [ ] Link compartilhado revisado ou revogado, se aplicável.
 - [ ] Cópia dos arquivos arquivada pela empresa.
 
@@ -754,4 +762,5 @@ Alguns itens podem não possuir preço na nova referência. O sistema sinaliza o
 
 | Versão | Data | Alteração |
 |---|---|---|
+| 1.1 | 14/12/2026 | Acrescentadas orientações de backup próprio e de credenciais/autorização para o Transferegov. |
 | 1.0 | 08/12/2026 | Primeira versão do manual, cobrindo fluxos de orçamento, bases, cotações, relatórios, equipe e administração. |

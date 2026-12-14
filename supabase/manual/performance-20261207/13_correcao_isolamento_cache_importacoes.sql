@@ -20,8 +20,10 @@ DROP TRIGGER IF EXISTS invalidar_cache_custos_base_referencial_insumos
 -- compartilhadas, não apenas para o membro que executa a operação.
 ALTER FUNCTION public.invalidar_cache_custos_composicoes() SECURITY DEFINER;
 
--- Definição atual da RPC de composições, preservando a coluna classe de
--- 20261019. A limpeza global ocorre somente depois da carga.
+-- Definição atual da RPC de composições. A coluna classe existe quando
+-- suportada pelo schema, mas não faz parte do upsert: o importador atual não
+-- envia esse campo e uma reimportação sem classe não pode apagar um valor
+-- previamente armazenado. A limpeza global ocorre somente depois da carga.
 CREATE OR REPLACE FUNCTION public.upsert_catalogo_composicoes_lote(payload jsonb)
 RETURNS void
 LANGUAGE plpgsql
@@ -31,18 +33,16 @@ AS $$
 BEGIN
   PERFORM public.assert_import_admin();
 
-  INSERT INTO public.catalogo_composicoes (codigo, fonte, descricao, unidade, classe)
+  INSERT INTO public.catalogo_composicoes (codigo, fonte, descricao, unidade)
   SELECT btrim(rec->>'codigo'),
          upper(btrim(rec->>'fonte')),
          COALESCE(NULLIF(btrim(rec->>'descricao'), ''), '[Descrição não informada]'),
-         NULLIF(btrim(rec->>'unidade'), ''),
-         NULLIF(btrim(rec->>'classe'), '')
+         NULLIF(btrim(rec->>'unidade'), '')
   FROM jsonb_array_elements(payload) AS rec
   WHERE NULLIF(btrim(rec->>'codigo'), '') IS NOT NULL
   ON CONFLICT (codigo, fonte) DO UPDATE
     SET descricao = EXCLUDED.descricao,
-        unidade = EXCLUDED.unidade,
-        classe = EXCLUDED.classe;
+        unidade = EXCLUDED.unidade;
 
   PERFORM public.invalidar_cache_custos_base_referencial();
 END;
