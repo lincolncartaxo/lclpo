@@ -27,6 +27,7 @@ WHERE n.nspname = 'public'
     'calcular_custo_composicao_recursivo',
     'calcular_custo_composicao',
     'invalidar_cache_custos_base_referencial',
+    'limpar_cache_custos_referencial',
     'invalidar_cache_custos_composicoes',
     'upsert_catalogo_composicoes_lote',
     'upsert_catalogo_composicao_itens_lote'

@@ -20,6 +20,23 @@ DROP TRIGGER IF EXISTS invalidar_cache_custos_base_referencial_insumos
 -- compartilhadas, não apenas para o membro que executa a operação.
 ALTER FUNCTION public.invalidar_cache_custos_composicoes() SECURITY DEFINER;
 
+-- invalidar_cache_custos_base_referencial() é uma função de trigger e não
+-- pode ser chamada por PERFORM fora de um trigger. As RPCs usam esta função
+-- comum; os triggers continuam usando a função RETURNS trigger original.
+CREATE OR REPLACE FUNCTION public.limpar_cache_custos_referencial()
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  DELETE FROM public.catalogo_composicoes_custos_cache WHERE true;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.limpar_cache_custos_referencial()
+  FROM PUBLIC, anon, authenticated;
+
 -- Definição atual da RPC de composições. A coluna classe existe quando
 -- suportada pelo schema, mas não faz parte do upsert: o importador atual não
 -- envia esse campo e uma reimportação sem classe não pode apagar um valor
@@ -44,7 +61,7 @@ BEGIN
     SET descricao = EXCLUDED.descricao,
         unidade = EXCLUDED.unidade;
 
-  PERFORM public.invalidar_cache_custos_base_referencial();
+  PERFORM public.limpar_cache_custos_referencial();
 END;
 $$;
 
@@ -110,7 +127,7 @@ BEGIN
     AND NULLIF(btrim(rec->>'codigo_item'), '') IS NOT NULL
     AND upper(NULLIF(btrim(rec->>'tipo_item'), '')) IN ('INSUMO', 'COMPOSICAO');
 
-  PERFORM public.invalidar_cache_custos_base_referencial();
+  PERFORM public.limpar_cache_custos_referencial();
 END;
 $$;
 
